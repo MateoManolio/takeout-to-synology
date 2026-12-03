@@ -116,5 +116,50 @@ home = "/volume1/homes/mateo/Photos"
         throwsFormatException,
       );
     });
+
+    test('lee la sección synology y los campos dsm de users', () {
+      final dir = Directory.systemTemp.createTempSync('t2s-config-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final file = File('${dir.path}/t2s.toml')..writeAsStringSync('''
+[synology]
+url = "https://192.168.0.88:5001"
+username = "admin"
+session = "webui"
+verify_tls = false
+
+[[users]]
+name = "mateo"
+takeout = "/vol0/takeout/mateo"
+home = "/volume1/homes/mateo/Photos"
+dsm_user = "mateo"
+dsm_password_env = "T2S_PASSWORD_MATEO"
+''');
+
+      final config = T2sConfig.load(path: file.path, env: {});
+      expect(config.synology.url, 'https://192.168.0.88:5001');
+      expect(config.synology.username, 'admin');
+      expect(config.synology.session, 'webui');
+      expect(config.synology.verifyTls, isFalse);
+      expect(config.users.single.dsmUser, 'mateo');
+      expect(config.users.single.dsmPasswordEnv, 'T2S_PASSWORD_MATEO');
+    });
+
+    test('el entorno pisa la sección synology', () {
+      final config = T2sConfig.load(env: {
+        'T2S_SYNOLOGY_URL': 'http://nas.local:5000',
+        'T2S_SYNOLOGY_USERNAME': 'otro',
+        'T2S_SYNOLOGY_VERIFY_TLS': 'false',
+      });
+      expect(config.synology.url, 'http://nas.local:5000');
+      expect(config.synology.username, 'otro');
+      expect(config.synology.verifyTls, isFalse);
+    });
+
+    test('rechaza una url de synology inválida', () {
+      expect(
+        () => T2sConfig.load(env: {'T2S_SYNOLOGY_URL': 'ftp://nas'}),
+        throwsFormatException,
+      );
+    });
   });
 }

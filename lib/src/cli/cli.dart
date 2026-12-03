@@ -10,6 +10,8 @@ import '../migrate/migrate.dart';
 import '../normalize/normalize.dart';
 import '../report/report.dart';
 import '../scan/scanner.dart';
+import '../synology/albums.dart';
+import '../synology/client.dart';
 import '../version.dart';
 
 /// Ejecuta el CLI de t2s y devuelve el exit code del proceso.
@@ -58,6 +60,8 @@ Future<int> runCli(List<String> args) async {
         return await _runNormalize(command, configPath, logger);
       case 'migrate':
         return await _runMigrate(command, configPath, logger);
+      case 'albums':
+        return await _runAlbums(command, configPath, logger);
       default:
         stdout.writeln(_usage());
         return 64;
@@ -338,6 +342,190 @@ Future<int> _runMigrate(
   return 0;
 }
 
+UserMapping? _findUser(List<UserMapping> users, String absoluteHome) {
+  for (final user in users) {
+    if (p.equals(p.absolute(user.home), absoluteHome)) return user;
+  }
+  return null;
+}
+
+String _passwordEnvName(String label) {
+  final normalized = label.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]+'), '_');
+  return 'T2S_PASSWORD_$normalized';
+}
+
+Future<int> _runAlbums(
+  ArgResults command,
+  String? configPath,
+  Logger logger,
+) async {
+  final config = T2sConfig.load(path: configPath);
+  final synology = config.synology;
+  if (synology.url == null ||
+      synology.url!.isEmpty ||
+      synology.username == null ||
+      synology.username!.isEmpty) {
+    throw const FormatException(
+        'Configurá [synology] url y username en t2s.toml '
+        '(o T2S_SYNOLOGY_URL / T2S_SYNOLOGY_USERNAME)');
+  }
+  final baseUri = Uri.parse(synology.url!);
+  final env = Platform.environment;
+
+  final destFlags =
+      (command['dest'] as List<String>? ?? const <String>[]).toList();
+  final personalRoots = destFlags.isNotEmpty
+      ? destFlags
+      : [for (final user in config.users) user.home];
+  final sharedRoot = (command['shared-root'] as String?) ?? config.sharedRoot;
+
+  final spaces = <SynologySpace>[];
+  final seen = <String>{};
+
+  for (final root in personalRoots) {
+    final abs = p.absolute(root);
+    if (!seen.add('p:$abs')) continue;
+    final user = _findUser(config.users, abs);
+    final username = user?.dsmUser ?? user?.name ?? synology.username!;
+    final envName = user == null
+        ? 'T2S_SYNOLOGY_PASSWORD'
+        : (user.dsmPasswordEnv ?? _passwordEnvName(user.name ?? username));
+    final password = env[envName];
+    if (password == null || password.isEmpty) {
+      logger.warn('Sin contraseña para $username ($root): definí $envName.');
+      continue;
+    }
+    spaces.add(SynologySpace(
+      root: root,
+      shared: false,
+      credentials: SynologyCredentials(
+        username: username,
+        password: password,
+        otpCode: env['T2S_SYNOLOGY_OTP'],
+        session: synology.session,
+      ),
+    ));
+  }
+
+  if (sharedRoot != null && sharedRoot.isNotEmpty) {
+    final abs = p.absolute(sharedRoot);
+    if (seen.add('s:$abs')) {
+      final password = env['T2S_SYNOLOGY_PASSWORD'];
+      if (password == null || password.isEmpty) {
+        logger.warn('Sin contraseña para el espacio compartido ($sharedRoot): '
+            'definí T2S_SYNOLOGY_PASSWORD.');
+      } else {
+        spaces.add(SynologySpace(
+          root: sharedRoot,
+          shared: true,
+          credentials: SynologyCredentials(
+            username: synology.username!,
+            password: password,
+            otpCode: env['T2S_SYNOLOGY_OTP'],
+            session: synology.session,
+          ),
+        ));
+      }
+    }
+  }
+
+  if (spaces.isEmpty) {
+    throw const FormatException(
+        'No hay espacios con credenciales para procesar');
+  }
+
+  if (command['check'] as bool) {
+    var failures = 0;
+    for (final space in spaces) {
+      final client = SynologyClient(baseUri: baseUri);
+      final label = space.shared ? 'compartido' : 'personal';
+      try {
+        await client.login(space.credentials);
+        final albums = await client.listAlbums(shared: space.shared);
+        final folders = await client.listFolders(shared: space.shared);
+        logger.info('[$label] ${space.root} (${space.credentials.username}) '
+            '— OK: ${albums.length} álbumes, ${folders.length} carpetas raíz');
+      } on Exception catch (error) {
+        failures++;
+        logger.error('[$label] ${space.root}: $error');
+      } finally {
+        await client.logout();
+        client.close();
+      }
+    }
+    return failures == 0 ? 0 : 2;
+  }
+
+  final apply = command['apply'] as bool;
+  final batchSize = int.tryParse(command['batch-size'] as String) ?? 100;
+  final waitSeconds = int.tryParse(command['wait'] as String) ?? 0;
+  logger.info('Álbumes${apply ? '' : ' (dry-run)'} de ${spaces.length} '
+      'espacio(s)');
+
+  final result = await runAlbums(
+    spaces: spaces,
+    baseUri: baseUri,
+    options: AlbumsRunOptions(
+      apply: apply,
+      batchSize: batchSize,
+      wait: Duration(seconds: waitSeconds),
+    ),
+    logger: logger,
+  );
+
+  for (final space in result.spaces) {
+    logger.info('');
+    final label = space.space.shared ? 'compartido' : 'personal';
+    logger.info('[$label] ${space.space.root} '
+        '(${space.space.credentials.username})');
+    for (final warning in space.warnings) {
+      logger.warn(warning);
+    }
+    if (space.error != null) {
+      logger.error(space.error!);
+      continue;
+    }
+    for (final album in space.albums) {
+      final state = album.created
+          ? 'creado'
+          : (album.existed
+              ? 'existente'
+              : (apply ? 'no creado' : 'se crearía'));
+      final suffix =
+          album.missing.isEmpty ? '' : ' · ${album.missing.length} sin indexar';
+      logger.info('  ${album.album}: $state · '
+          '${album.matched}/${album.planned} fotos$suffix');
+      if (!apply) {
+        for (final missing in album.missing.take(3)) {
+          logger.info('    falta: $missing');
+        }
+      }
+    }
+  }
+
+  logger
+    ..info('')
+    ..info('Total: ${result.created} álbumes creados · '
+        '${result.added} fotos agregadas · '
+        '${result.missing} sin indexar · '
+        '${result.errors} espacios con error');
+  if (!apply) {
+    logger.info('Dry-run: no se creó ni agregó nada. Usá --apply.');
+  }
+  if (result.missing > 0) {
+    logger.info('Si faltan fotos, esperá la indexación de Synology Photos y '
+        'volvé a correr con --wait 300.');
+  }
+
+  final reportPath = command['report'] as String?;
+  if (reportPath != null) {
+    writeAlbumsReportJson(result, reportPath);
+    logger.info('Reporte JSON: $reportPath');
+  }
+
+  return (result.errors > 0 || result.missing > 0) ? 2 : 0;
+}
+
 ArgParser _buildParser() {
   final parser = ArgParser()..addFlag('help', abbr: 'h', negatable: false);
   _addGlobalOptions(parser);
@@ -388,6 +576,22 @@ ArgParser _buildParser() {
         help: 'Procesar solo esta cuenta de [[users]] (name o carpeta home)')
     ..addOption('report', help: 'Escribir el resumen de la migración en JSON');
 
+  parser.addCommand('albums', _commandParser())
+    ..addMultiOption('dest',
+        abbr: 'd',
+        help: 'Destino a procesar (repetible; default: homes de [[users]])')
+    ..addOption('shared-root', help: 'Raíz del espacio compartido')
+    ..addFlag('apply',
+        negatable: false,
+        help: 'Crear álbumes y agregar fotos (default: dry-run)')
+    ..addOption('wait',
+        defaultsTo: '0', help: 'Segundos de espera para la indexación')
+    ..addOption('batch-size',
+        defaultsTo: '100', help: 'Fotos por llamada add_item')
+    ..addFlag('check',
+        negatable: false, help: 'Solo login y lectura (diagnóstico de la API)')
+    ..addOption('report', help: 'Escribir el resumen de álbumes en JSON');
+
   return parser;
 }
 
@@ -422,6 +626,7 @@ Comandos:
   scan      Inventaría un Takeout descomprimido: fechas, motion, duplicados
   normalize Escribe EXIF/QuickTime/GPS a partir de los sidecars (dry-run por defecto)
   migrate   Copia al destino con deduplicación, routing de álbumes y manifiesto
+  albums    Crea los álbumes en Synology Photos por API (dry-run por defecto)
   version   Muestra la versión
 
 Opciones de ingest:
@@ -448,6 +653,15 @@ Opciones de migrate:
       --concurrency N   Copias en paralelo (default: 4)
       --user <nombre>   Solo esta cuenta de [[users]]
       --report <ruta>   Resumen de la migración en JSON
+
+Opciones de albums:
+  -d, --dest <ruta>     Destino a procesar (repetible)
+      --shared-root <r> Raíz del espacio compartido
+      --apply           Crear álbumes y agregar fotos (default: dry-run)
+      --wait <segundos> Esperar la indexación de Synology Photos
+      --batch-size N    Fotos por llamada add_item (default: 100)
+      --check           Solo login y lectura (diagnóstico de la API)
+      --report <ruta>   Resumen de álbumes en JSON
 
 Opciones globales (antes o después del comando):
   -c, --config <ruta>   Archivo de configuración TOML (default: ./t2s.toml)

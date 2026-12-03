@@ -4,6 +4,7 @@ import 'dart:io';
 import '../logger.dart';
 import '../migrate/migrate.dart';
 import '../scan/scanner.dart';
+import '../synology/albums.dart';
 import '../takeout/classify.dart';
 import '../version.dart';
 
@@ -107,6 +108,28 @@ void writeMigrateReportJson(MigrateResult result, String path) {
         'motionSkipped': result.motionSkipped,
         'errors': result.errors,
         'bytesCopied': result.bytesCopied,
+      },
+      'elapsedSeconds': result.elapsed.inMilliseconds / 1000,
+    }),
+  );
+}
+
+/// Escribe el resumen de la etapa de álbumes en JSON.
+void writeAlbumsReportJson(AlbumsRunResult result, String path) {
+  final file = File(path);
+  file.parent.createSync(recursive: true);
+  file.writeAsStringSync(
+    const JsonEncoder.withIndent('  ').convert({
+      'tool': 't2s',
+      'version': t2sVersion,
+      'generatedAt': DateTime.now().toUtc().toIso8601String(),
+      'applied': result.applied,
+      'spaces': [for (final space in result.spaces) space.toJson()],
+      'totals': {
+        'created': result.created,
+        'added': result.added,
+        'missing': result.missing,
+        'errors': result.errors,
       },
       'elapsedSeconds': result.elapsed.inMilliseconds / 1000,
     }),

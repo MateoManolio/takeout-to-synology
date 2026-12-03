@@ -2,18 +2,37 @@ import 'dart:io';
 
 import 'package:toml/toml.dart';
 
+/// Configuración de conexión a Synology Photos (`[synology]` del TOML).
+class SynologyConfig {
+  final String? url;
+  final String? username;
+  final String session;
+  final bool verifyTls;
+
+  const SynologyConfig({
+    this.url,
+    this.username,
+    this.session = 'webui',
+    this.verifyTls = true,
+  });
+}
+
 /// Un mapeo takeout → destino personal de Synology (tabla `[[users]]` del TOML).
 class UserMapping {
   final String? name;
   final String takeout;
   final String home;
   final String? owner;
+  final String? dsmUser;
+  final String? dsmPasswordEnv;
 
   const UserMapping({
     this.name,
     required this.takeout,
     required this.home,
     this.owner,
+    this.dsmUser,
+    this.dsmPasswordEnv,
   });
 
   Map<String, Object?> toJson() => {
@@ -21,6 +40,8 @@ class UserMapping {
         'takeout': takeout,
         'home': home,
         if (owner != null) 'owner': owner,
+        if (dsmUser != null) 'dsm_user': dsmUser,
+        if (dsmPasswordEnv != null) 'dsm_password_env': dsmPasswordEnv,
       };
 }
 
@@ -43,6 +64,7 @@ class T2sConfig {
   final List<UserMapping> users;
   final String? staging;
   final String? fallbackDest;
+  final SynologyConfig synology;
 
   const T2sConfig({
     this.tz,
@@ -55,6 +77,7 @@ class T2sConfig {
     this.users = const [],
     this.staging,
     this.fallbackDest,
+    this.synology = const SynologyConfig(),
   });
 
   /// Carga la configuración desde [path], o desde `./t2s.toml` si existe, y
@@ -68,6 +91,23 @@ class T2sConfig {
 
     String? envOr(String envKey, String? fileValue) =>
         environment['T2S_$envKey'] ?? fileValue;
+
+    final synologyTable = table['synology'];
+    final synologyMap = synologyTable is Map
+        ? Map<String, Object?>.from(synologyTable)
+        : const <String, Object?>{};
+    final synology = SynologyConfig(
+      url: environment['T2S_SYNOLOGY_URL'] ?? _string(synologyMap, 'url'),
+      username: environment['T2S_SYNOLOGY_USERNAME'] ??
+          _string(synologyMap, 'username'),
+      session: environment['T2S_SYNOLOGY_SESSION'] ??
+          _string(synologyMap, 'session') ??
+          'webui',
+      verifyTls: _bool(
+        environment['T2S_SYNOLOGY_VERIFY_TLS'],
+        _bool(synologyMap['verify_tls'], true),
+      ),
+    );
 
     final config = T2sConfig(
       tz: envOr('TZ', _string(table, 'tz')),
@@ -86,6 +126,7 @@ class T2sConfig {
       users: _users(table['users']),
       staging: envOr('STAGING', _string(table, 'staging')),
       fallbackDest: envOr('FALLBACK_DEST', _string(table, 'fallback_dest')),
+      synology: synology,
     );
     config._validate();
     return config;
@@ -106,6 +147,16 @@ class T2sConfig {
         (fallbackDest == null || fallbackDest!.isEmpty)) {
       throw const FormatException(
           'on_missing_dest = "fallback" requiere "fallback_dest"');
+    }
+    final url = synology.url;
+    if (url != null && url.isNotEmpty) {
+      final uri = Uri.tryParse(url);
+      if (uri == null ||
+          (uri.scheme != 'http' && uri.scheme != 'https') ||
+          uri.host.isEmpty) {
+        throw FormatException('synology.url inválida: "$url" '
+            '(ejemplo: https://192.168.0.88:5001)');
+      }
     }
   }
 
@@ -161,10 +212,26 @@ class T2sConfig {
             takeout: _requiredString(item, 'takeout'),
             home: _requiredString(item, 'home'),
             owner: item['owner'] is String ? item['owner'] as String : null,
+            dsmUser:
+                item['dsm_user'] is String ? item['dsm_user'] as String : null,
+            dsmPasswordEnv: item['dsm_password_env'] is String
+                ? item['dsm_password_env'] as String
+                : null,
           )
         else
           throw FormatException('Entrada de "users" inválida: $item'),
     ];
+  }
+
+  static bool _bool(Object? value, bool fallback) {
+    if (value == null) return fallback;
+    if (value is bool) return value;
+    if (value is String) {
+      final normalized = value.trim().toLowerCase();
+      if (normalized == 'true' || normalized == '1') return true;
+      if (normalized == 'false' || normalized == '0') return false;
+    }
+    throw FormatException('Valor booleano inválido: $value');
   }
 
   static String _requiredString(Map<Object?, Object?> table, String key) {
