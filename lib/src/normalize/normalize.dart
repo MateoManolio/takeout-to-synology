@@ -8,6 +8,7 @@ import '../scan/scanner.dart';
 import '../takeout/media.dart';
 import '../takeout/sidecar_metadata.dart';
 import 'exif_args.dart';
+import 'resolve_clock.dart';
 import 'time_zone.dart';
 
 /// Resultado de la etapa `normalize`.
@@ -95,7 +96,7 @@ Future<NormalizeResult> normalizeDirectory({
     final sidecar = media.sidecarRel == null
         ? null
         : SidecarMetadata.parse(File(p.join(source, media.sidecarRel!)));
-    final clock = _wallClockFor(media, context);
+    final clock = wallClockFor(media.date, context);
     tasks.add(_Task(
       media: media,
       args: buildMetadataArgs(
@@ -131,7 +132,7 @@ Future<NormalizeResult> normalizeDirectory({
     );
   }
 
-  if (tasks.isNotEmpty) await _ensureExiftool();
+  if (tasks.isNotEmpty) await ensureExiftool();
 
   final errorMessages = <String>[];
   var written = 0;
@@ -142,7 +143,7 @@ Future<NormalizeResult> normalizeDirectory({
     while (nextIndex < tasks.length) {
       final task = tasks[nextIndex++];
       try {
-        await _runExiftool(task.args);
+        await runExiftool(task.args);
         final stat = File(task.media.absPath).statSync();
         journal.files[task.media.relPath] = _JournalEntry(
           size: stat.size,
@@ -179,19 +180,7 @@ Future<NormalizeResult> normalizeDirectory({
   );
 }
 
-WallClock _wallClockFor(ScannedMedia media, TimeZoneContext context) {
-  final date = media.date;
-  final takenAt = date.takenAt ?? DateTime.now();
-  return switch (date.source) {
-    DateSource.sidecar ||
-    DateSource.fileMtime ||
-    DateSource.unknown =>
-      context.fromInstant(takenAt, hasTime: date.hasTime),
-    DateSource.filename => context.fromWallTime(takenAt, hasTime: date.hasTime),
-  };
-}
-
-Future<void> _ensureExiftool() async {
+Future<void> ensureExiftool() async {
   try {
     final result = await Process.run('exiftool', ['-ver']);
     if (result.exitCode != 0) {
@@ -203,7 +192,7 @@ Future<void> _ensureExiftool() async {
   }
 }
 
-Future<void> _runExiftool(List<String> args) async {
+Future<void> runExiftool(List<String> args) async {
   final result = await Process.run('exiftool', [
     '-overwrite_original',
     '-charset',

@@ -140,6 +140,20 @@ void main() {
     expect(result.variants, isEmpty);
   });
 
+  test('la cache de hashes evita re-hashear en la segunda corrida', () async {
+    final temp = Directory.systemTemp.createTempSync('t2s-scan-cache-');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    final cachePath = '${temp.path}/scan-hashes.json';
+
+    final first =
+        await scanDirectory(source: enSource, hashCachePath: cachePath);
+    expect(first.hashCacheHits, 0);
+
+    final second =
+        await scanDirectory(source: enSource, hashCachePath: cachePath);
+    expect(second.hashCacheHits, second.media.length);
+  });
+
   test('el reporte JSON contiene el resumen y todos los medios', () async {
     final result = await scanDirectory(source: enSource);
     final dir = Directory.systemTemp.createTempSync('t2s-report-');

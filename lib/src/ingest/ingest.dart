@@ -5,6 +5,7 @@ import 'package:archive/archive.dart';
 import 'package:path/path.dart' as p;
 
 import '../logger.dart';
+import '../util/paths.dart';
 
 /// Resultado de extraer un zip.
 class ZipOutcome {
@@ -131,7 +132,7 @@ ZipOutcome _ingestZip({
           continue;
         }
         try {
-          _extractEntry(header, _uniquePath(targetPath));
+          _extractEntry(header, uniquePath(targetPath));
           outcome.renamed++;
         } catch (error) {
           outcome.errors.add('$entryName: $error');
@@ -182,21 +183,6 @@ void _extractEntry(ZipFileHeader header, String targetPath) {
     }
     if (part.existsSync()) part.deleteSync();
     rethrow;
-  }
-}
-
-String _uniquePath(String path) {
-  final dir = p.dirname(path);
-  final base = p.basenameWithoutExtension(path);
-  final extension = p.extension(path);
-  var index = 1;
-  while (true) {
-    final candidate = p.join(dir, '$base~$index$extension');
-    if (!File(candidate).existsSync() &&
-        !File('$candidate.t2s-part').existsSync()) {
-      return candidate;
-    }
-    index++;
   }
 }
 

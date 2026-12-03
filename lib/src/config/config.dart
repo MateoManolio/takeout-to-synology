@@ -4,13 +4,20 @@ import 'package:toml/toml.dart';
 
 /// Un mapeo takeout → destino personal de Synology (tabla `[[users]]` del TOML).
 class UserMapping {
+  final String? name;
   final String takeout;
   final String home;
   final String? owner;
 
-  const UserMapping({required this.takeout, required this.home, this.owner});
+  const UserMapping({
+    this.name,
+    required this.takeout,
+    required this.home,
+    this.owner,
+  });
 
   Map<String, Object?> toJson() => {
+        if (name != null) 'name': name,
         'takeout': takeout,
         'home': home,
         if (owner != null) 'owner': owner,
@@ -35,6 +42,7 @@ class T2sConfig {
   final List<String> sharedAlbums;
   final List<UserMapping> users;
   final String? staging;
+  final String? fallbackDest;
 
   const T2sConfig({
     this.tz,
@@ -46,6 +54,7 @@ class T2sConfig {
     this.sharedAlbums = const [],
     this.users = const [],
     this.staging,
+    this.fallbackDest,
   });
 
   /// Carga la configuración desde [path], o desde `./t2s.toml` si existe, y
@@ -76,6 +85,7 @@ class T2sConfig {
       sharedAlbums: _stringList(table, 'shared_albums') ?? const [],
       users: _users(table['users']),
       staging: envOr('STAGING', _string(table, 'staging')),
+      fallbackDest: envOr('FALLBACK_DEST', _string(table, 'fallback_dest')),
     );
     config._validate();
     return config;
@@ -92,6 +102,11 @@ class T2sConfig {
     check('motion_policy', motionPolicy, motionPolicies);
     check('duplicate_videos', duplicateVideos, duplicateVideoPolicies);
     check('on_missing_dest', onMissingDest, missingDestPolicies);
+    if (onMissingDest == 'fallback' &&
+        (fallbackDest == null || fallbackDest!.isEmpty)) {
+      throw const FormatException(
+          'on_missing_dest = "fallback" requiere "fallback_dest"');
+    }
   }
 
   static File? _resolveFile(String? path) {
@@ -142,6 +157,7 @@ class T2sConfig {
       for (final item in value)
         if (item is Map)
           UserMapping(
+            name: item['name'] is String ? item['name'] as String : null,
             takeout: _requiredString(item, 'takeout'),
             home: _requiredString(item, 'home'),
             owner: item['owner'] is String ? item['owner'] as String : null,

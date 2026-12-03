@@ -90,5 +90,31 @@ home = "/volume1/homes/ana/Photos"
         throwsFormatException,
       );
     });
+
+    test('lee name y fallback_dest de los usuarios y la config', () {
+      final dir = Directory.systemTemp.createTempSync('t2s-config-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final file = File('${dir.path}/t2s.toml')..writeAsStringSync('''
+on_missing_dest = "fallback"
+fallback_dest = "/volume1/photo/importados"
+
+[[users]]
+name = "mateo"
+takeout = "/vol0/takeout/mateo"
+home = "/volume1/homes/mateo/Photos"
+''');
+
+      final config = T2sConfig.load(path: file.path, env: {});
+      expect(config.onMissingDest, 'fallback');
+      expect(config.fallbackDest, '/volume1/photo/importados');
+      expect(config.users.single.name, 'mateo');
+    });
+
+    test('fallback sin fallback_dest es inválido', () {
+      expect(
+        () => T2sConfig.load(env: {'T2S_ON_MISSING_DEST': 'fallback'}),
+        throwsFormatException,
+      );
+    });
   });
 }

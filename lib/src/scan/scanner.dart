@@ -10,6 +10,7 @@ import '../takeout/media.dart';
 import '../takeout/sidecar.dart';
 import '../takeout/sidecar_metadata.dart';
 import 'hashing.dart';
+import 'hash_cache.dart';
 
 /// De dónde salió la fecha de captura.
 enum DateSource { sidecar, filename, fileMtime, unknown }
@@ -130,6 +131,7 @@ class ScanResult {
   final List<VariantGroup> variants;
   final List<String> orphanSidecars;
   final List<FolderClassification> folders;
+  final int hashCacheHits;
   final Duration elapsed;
 
   const ScanResult({
@@ -141,6 +143,7 @@ class ScanResult {
     required this.variants,
     required this.orphanSidecars,
     required this.folders,
+    required this.hashCacheHits,
     required this.elapsed,
   });
 
@@ -225,6 +228,7 @@ class ScanResult {
           },
           'variants': variants.length,
           'orphanSidecars': orphanSidecars.length,
+          'hashCacheHits': hashCacheHits,
           'elapsedSeconds': elapsed.inMilliseconds / 1000,
         },
         'folders': [for (final folder in folders) folder.toJson()],
@@ -250,12 +254,18 @@ class ScanResult {
 Future<ScanResult> scanDirectory({
   required String source,
   bool hashFiles = true,
+  String? hashCachePath,
   Logger? logger,
 }) async {
   final stopwatch = Stopwatch()..start();
   final sourceDir = Directory(source);
   if (!sourceDir.existsSync()) {
     throw ArgumentError('No existe el directorio: $source');
+  }
+
+  ScanHashCache? hashCache;
+  if (hashFiles && hashCachePath != null) {
+    hashCache = ScanHashCache.load(File(hashCachePath));
   }
 
   final roots = findPhotosRoots(source);
@@ -272,7 +282,8 @@ Future<ScanResult> scanDirectory({
     logger?.debug('Raíz de fotos: ${root.path}');
 
     final rootFiles = _FolderScan(root);
-    await _scanSingleDir(root, rootFiles, hashFiles: hashFiles);
+    await _scanSingleDir(root, rootFiles,
+        hashFiles: hashFiles, source: source, cache: hashCache);
     media.addAll([
       for (final raw in rootFiles.media)
         _toScanned(raw, source, album: null, yearFolder: null),
@@ -283,7 +294,12 @@ Future<ScanResult> scanDirectory({
 
     final children = _sortedSubdirs(root);
     for (final child in children) {
-      final folder = await _scanFolder(child, hashFiles: hashFiles);
+      final folder = await _scanFolder(
+        child,
+        hashFiles: hashFiles,
+        source: source,
+        cache: hashCache,
+      );
       final classification = classifyFolder(
         p.basename(child.path),
         folder.media.map((raw) => _classificationDate(raw.date)),
@@ -314,6 +330,7 @@ Future<ScanResult> scanDirectory({
   final variants = _variantGroups(media);
 
   stopwatch.stop();
+  hashCache?.save();
   return ScanResult(
     source: p.absolute(source),
     photosRoots: [
@@ -325,6 +342,7 @@ Future<ScanResult> scanDirectory({
     variants: variants,
     orphanSidecars: orphanSidecars,
     folders: folders,
+    hashCacheHits: hashCache?.hits ?? 0,
     elapsed: stopwatch.elapsed,
   );
 }
@@ -358,9 +376,12 @@ class _FolderScan {
 Future<_FolderScan> _scanFolder(
   Directory dir, {
   required bool hashFiles,
+  required String source,
+  ScanHashCache? cache,
 }) async {
   final sink = _FolderScan(dir);
-  await _scanTree(dir, sink, hashFiles: hashFiles);
+  await _scanTree(dir, sink,
+      hashFiles: hashFiles, source: source, cache: cache);
   return sink;
 }
 
@@ -368,10 +389,14 @@ Future<void> _scanTree(
   Directory dir,
   _FolderScan sink, {
   required bool hashFiles,
+  required String source,
+  ScanHashCache? cache,
 }) async {
-  await _scanSingleDir(dir, sink, hashFiles: hashFiles);
+  await _scanSingleDir(dir, sink,
+      hashFiles: hashFiles, source: source, cache: cache);
   for (final subdir in _sortedSubdirs(dir)) {
-    await _scanTree(subdir, sink, hashFiles: hashFiles);
+    await _scanTree(subdir, sink,
+        hashFiles: hashFiles, source: source, cache: cache);
   }
 }
 
@@ -379,6 +404,8 @@ Future<void> _scanSingleDir(
   Directory dir,
   _FolderScan sink, {
   required bool hashFiles,
+  required String source,
+  ScanHashCache? cache,
 }) async {
   final entities = dir.listSync(followLinks: false);
   final files = entities
@@ -398,13 +425,31 @@ Future<void> _scanSingleDir(
     if (sidecar != null) usedSidecars.add(p.absolute(sidecar.path));
 
     final stat = file.statSync();
+    String? sha256;
+    if (hashFiles) {
+      final relPath = p.relative(file.path, from: source);
+      sha256 = cache?.lookup(
+        relPath,
+        size: stat.size,
+        modifiedMs: stat.modified.millisecondsSinceEpoch,
+      );
+      if (sha256 == null) {
+        sha256 = await sha256File(file);
+        cache?.store(
+          relPath,
+          size: stat.size,
+          modifiedMs: stat.modified.millisecondsSinceEpoch,
+          sha256: sha256,
+        );
+      }
+    }
     sink.media.add(_RawMedia(
       file: file,
       kind: kind,
       sidecar: sidecar,
       date: _resolveDate(file, sidecar),
       size: stat.size,
-      sha256: hashFiles ? await sha256File(file) : null,
+      sha256: sha256,
     ));
   }
 
