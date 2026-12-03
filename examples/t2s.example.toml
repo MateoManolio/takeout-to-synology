@@ -16,16 +16,21 @@ motion_policy = "detect"
 # destino de los videos sueltos de motion photos: archive | purge | keep
 duplicate_videos = "archive"
 
-# Qué hacer si falta el destino (/home/Photos): warn | fail | fallback
+# Qué hacer si falta el destino (/home/Photos): warn | fail | fallback.
+# "fallback" requiere fallback_dest (se usa cuando no se puede crear el home).
 on_missing_dest = "warn"
+# fallback_dest = "/volume1/photo/importados"
 
 # Espacio compartido de Synology Photos (opcional).
+# Los álbumes que matchean shared_albums se importan ahí (globs de álbum).
 # shared_root = "/volume1/photo/Familia"
 # shared_albums = ["Vacaciones en Bariloche", "Navidad*"]
 
 # Un bloque [[users]] por cuenta de Google. El orden define prioridad cuando
-# una misma foto (mismo hash) aparece en varias cuentas.
+# una misma foto (mismo hash) aparece en varias cuentas. El comando migrate lo
+# usa cuando no se pasan --source/--dest.
 # [[users]]
+# name = "mateo"
 # takeout = "/vol0/takeout/mateo"
 # home = "/volume1/homes/mateo/Photos"
 # owner = "mateo"

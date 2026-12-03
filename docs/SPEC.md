@@ -82,16 +82,18 @@ t2s albums --manifest /destino/.t2s/manifest.jsonl \
 
 ## 6. Modelo de datos
 
-Manifiesto en **JSON Lines**, una línea por medio:
+Manifiesto en **JSON Lines** (`<dest>/.t2s/manifest.jsonl`), una línea por medio:
 
 ```json
-{"sha256":"…","size":123456,"src":"Takeout/Google Photos/Photos from 2019/IMG_1.jpg",
- "taken_at":"2019-07-14T18:22:03Z","dest":"2019/07/IMG_1.jpg",
- "albums":["Vacaciones 2019"],"motion":{"policy":"mux","video_src":"…","video_sha256":"…"},
- "action":"imported","ts":"2026-12-03T12:00:00Z"}
+{"v":1,"sha256":"…","size":123456,"src":"Takeout/Google Photos/Photos from 2019/IMG_1.jpg",
+ "sourceUser":"mateo","takenAt":"2019-07-14T18:22:03Z","dateSource":"sidecar",
+ "dest":"2019/2019-07/IMG_1.jpg","destRoot":"/volume1/homes/mateo/Photos","destSize":234567,
+ "albums":["Vacaciones 2019"],"occurrences":["Takeout/…/IMG_1.jpg","Takeout/…/Vacaciones 2019/IMG_1.jpg"],
+ "motion":{"embedded":true},"action":"imported","ts":"2026-12-03T12:00:00Z"}
 ```
 
-`action` ∈ `imported` | `skipped-existing` | `error` | `motion-muxed` | `motion-kept`.
+`action` ∈ `imported` | `skipped-existing` | `skipped-duplicate` | `skipped-motion-duplicate` | `error`.
+`duplicateOf` (absoluto) aparece en las líneas `skipped-duplicate`.
 
 ## 7. Reporte
 

@@ -54,16 +54,25 @@ dart run bin/t2s.dart ingest --source ~/Downloads/takeout --staging ~/takeout-st
 # 2. Inventario: fechas, motion photos, duplicados y sidecars huérfanos
 dart run bin/t2s.dart scan --source ~/takeout-staging --report scan.json
 
-# 3. Normalizar metadatos (dry-run; --apply para escribir con exiftool)
-dart run bin/t2s.dart normalize --source ~/takeout-staging \
-  --tz America/Argentina/Buenos_Aires
-dart run bin/t2s.dart normalize --source ~/takeout-staging \
-  --tz America/Argentina/Buenos_Aires --apply
+# 3. Migrar a Synology (dry-run; --apply para copiar de verdad)
+dart run bin/t2s.dart migrate --source ~/takeout-staging \
+  --dest /volume1/homes/mateo/Photos --tz America/Argentina/Buenos_Aires
+dart run bin/t2s.dart migrate --source ~/takeout-staging \
+  --dest /volume1/homes/mateo/Photos --tz America/Argentina/Buenos_Aires --apply
 ```
 
-`scan` no escribe en el destino: es seguro correrlo las veces que haga falta.
-`normalize` es dry-run por defecto y deja un journal para no repetir archivos
-(`<staging>/.t2s/normalize-state.json`).
+Con `[[users]]` en `t2s.toml` se migran varias cuentas en una sola corrida,
+con deduplicación global: la primera cuenta gana y las demás quedan
+registradas como duplicadas en el manifiesto.
+
+`scan` no escribe en el destino y es seguro repetirlo. `migrate` es dry-run
+por defecto, deja un manifiesto JSONL en `<dest>/.t2s/manifest.jsonl` y es
+reanudable: si se corta, volver a correrlo no duplica ni re-copia.
+
+> Nota: `migrate` normaliza la copia canónica en el destino. Correr
+> `normalize` sobre el staging antes de migrar puede romper la deduplicación
+> (los duplicados de año/álbum dejarían de ser byte a byte idénticos); ese
+> comando queda para quien quiera normalizar un árbol en el lugar.
 
 ## Estructura
 
@@ -82,7 +91,7 @@ takeout-to-synology/
 
 - **M1** (hecho): `ingest` + `scan`.
 - **M2** (hecho): `normalize` (EXIF/GPS/QuickTime desde sidecars, `tz` configurable).
-- **M3**: deduplicación global + `import` con manifiesto y resume.
+- **M3** (hecho): deduplicación global, routing de álbumes compartidos, `import` con manifiesto y resume.
 - **M4**: política de motion photos (`detect`/`keep`/`mux`).
 - **M5**: cliente `SYNO.Foto.*` y `t2s albums`.
 - **M6**: `verify`, reportes, Docker y releases.
