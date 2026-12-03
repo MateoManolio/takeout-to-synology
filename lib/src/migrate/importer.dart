@@ -31,10 +31,12 @@ class ImportStats {
 Future<ImportStats> importPlan({
   required List<PlannedMedia> planned,
   required String sourceUser,
+  required String sourceRoot,
   required ManifestLog Function(String destRoot) manifestFor,
   required ImportRegistry registry,
   required bool apply,
   required bool normalize,
+  required String duplicateVideos,
   required int concurrency,
   Logger? logger,
 }) async {
@@ -80,29 +82,10 @@ Future<ImportStats> importPlan({
   Future<void> worker() async {
     while (nextIndex < planned.length) {
       final item = planned[nextIndex++];
+      if (item.motionDuplicate) continue;
       final manifest = manifestFor(item.destRoot);
       try {
-        if (item.motionDuplicate) {
-          if (!registry.hasRecord(
-            destRoot: item.destRoot,
-            sha256: item.sha256,
-            action: 'skipped-motion-duplicate',
-            sourceUser: sourceUser,
-          )) {
-            manifest.append(_entry(
-              item,
-              sourceUser: sourceUser,
-              action: 'skipped-motion-duplicate',
-            ));
-            registry.markRecorded(
-              destRoot: item.destRoot,
-              sha256: item.sha256,
-              action: 'skipped-motion-duplicate',
-              sourceUser: sourceUser,
-            );
-          }
-          stats.motionSkipped++;
-        } else if (item.duplicateOf != null) {
+        if (item.duplicateOf != null) {
           if (!registry.hasRecord(
             destRoot: item.destRoot,
             sha256: item.sha256,
@@ -154,9 +137,92 @@ Future<ImportStats> importPlan({
   await Future.wait(
     [for (var index = 0; index < concurrency; index++) worker()],
   );
+
+  // Los videos sueltos de motion photos se procesan al final, cuando ya se
+  // sabe si el JPG canónico quedó en el destino (importado, existente o
+  // duplicado de otra cuenta).
+  for (final item in planned.where((item) => item.motionDuplicate)) {
+    final imageLives = item.motionImageSha != null &&
+        registry.lookup(item.motionImageSha!) != null;
+    var videoAction = 'kept';
+    if (imageLives) {
+      try {
+        switch (duplicateVideos) {
+          case 'archive':
+            await _archiveVideo(item, sourceRoot);
+            videoAction = 'archived';
+          case 'purge':
+            _purgeVideo(item, sourceRoot);
+            videoAction = 'purged';
+          default:
+            videoAction = 'kept';
+        }
+      } on FileSystemException catch (error) {
+        stats.errors++;
+        stats.errorMessages.add('${item.media.relPath}: ${error.message}');
+        manifestFor(item.destRoot).append(_entry(
+          item,
+          sourceUser: sourceUser,
+          action: 'error',
+          error: error.message,
+        ));
+        videoAction = 'error';
+      }
+    }
+    stats.motionSkipped++;
+    if (!registry.hasRecord(
+      destRoot: item.destRoot,
+      sha256: item.sha256,
+      action: 'skipped-motion-duplicate',
+      sourceUser: sourceUser,
+    )) {
+      manifestFor(item.destRoot).append(_entry(
+        item,
+        sourceUser: sourceUser,
+        action: 'skipped-motion-duplicate',
+        videoAction: videoAction,
+      ));
+      registry.markRecorded(
+        destRoot: item.destRoot,
+        sha256: item.sha256,
+        action: 'skipped-motion-duplicate',
+        sourceUser: sourceUser,
+      );
+    }
+  }
+
   stopwatch.stop();
   stats.elapsed = stopwatch.elapsed;
   return stats;
+}
+
+/// Mueve el video suelto a `<source>/.t2s/duplicate-videos/<ruta>`.
+Future<void> _archiveVideo(PlannedMedia item, String sourceRoot) async {
+  final sourceAbs = p.absolute(item.media.absPath);
+  final rootAbs = p.absolute(sourceRoot);
+  if (!p.isWithin(rootAbs, sourceAbs)) {
+    throw StateError('El video está fuera del staging: ${item.media.absPath}');
+  }
+  final relative = p.relative(sourceAbs, from: rootAbs);
+  final target = p.join(rootAbs, '.t2s', 'duplicate-videos', relative);
+  File(target).parent.createSync(recursive: true);
+  final destination = File(target).existsSync() ? uniquePath(target) : target;
+  try {
+    File(sourceAbs).renameSync(destination);
+  } on FileSystemException {
+    File(sourceAbs).copySync(destination);
+    File(sourceAbs).deleteSync();
+  }
+}
+
+/// Borra el video suelto del staging (el origen nunca se toca).
+void _purgeVideo(PlannedMedia item, String sourceRoot) {
+  final sourceAbs = p.absolute(item.media.absPath);
+  final rootAbs = p.absolute(sourceRoot);
+  if (!p.isWithin(rootAbs, sourceAbs)) {
+    throw StateError('El video está fuera del staging: ${item.media.absPath}');
+  }
+  File(sourceAbs).deleteSync();
 }
 
 Future<void> _importOne({
@@ -258,6 +324,7 @@ ManifestEntry _entry(
   String? destRel,
   int? destSize,
   String? duplicateOf,
+  String? videoAction,
   String? error,
 }) {
   return ManifestEntry(
@@ -276,6 +343,7 @@ ManifestEntry _entry(
     albums: item.albums,
     occurrences: item.occurrences,
     motionEmbedded: item.motionDuplicate ? true : null,
+    motionVideoAction: videoAction,
     action: action,
     duplicateOf: duplicateOf,
     error: error,

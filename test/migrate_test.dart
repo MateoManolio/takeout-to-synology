@@ -43,13 +43,15 @@ void main() {
     List<String> sharedAlbums = const [],
     String onMissingDest = 'warn',
     String? fallbackDest,
+    String motionPolicy = 'detect',
+    String duplicateVideos = 'archive',
     List<MigrationMapping>? mappings,
   }) {
     return migrate(
       mappings: mappings ??
           [MigrationMapping(source: source, dest: dest, user: 'mateo')],
       folderTemplate: '{yyyy}/{yyyy-MM}',
-      motionPolicy: 'detect',
+      motionPolicy: motionPolicy,
       onMissingDest: onMissingDest,
       fallbackDest: fallbackDest,
       sharedRoot: sharedRoot,
@@ -57,6 +59,7 @@ void main() {
       tz: 'America/Argentina/Buenos_Aires',
       apply: apply,
       normalize: normalize,
+      duplicateVideos: duplicateVideos,
     );
   }
 
@@ -106,12 +109,11 @@ void main() {
     final entries = _manifest(dest);
     expect(entries, hasLength(7));
     expect(entries.where((entry) => entry['action'] == 'imported').length, 6);
+    final motion =
+        entries.where((entry) => entry['action'] == 'skipped-motion-duplicate');
+    expect(motion.length, 1);
     expect(
-      entries
-          .where((entry) => entry['action'] == 'skipped-motion-duplicate')
-          .length,
-      1,
-    );
+        (motion.first['motion'] as Map<String, dynamic>)['embedded'], isTrue);
 
     final duplicated = entries.firstWhere((entry) => (entry['src'] as String)
         .endsWith('Photos from 2019/IMG_20190714_182203.jpg'));
@@ -138,6 +140,146 @@ void main() {
     expect(second.imported, 0);
     expect(second.skippedExisting, 6);
     expect(manifest.readAsLinesSync().length, before);
+  });
+
+  test('archiva el video suelto del motion photo (default)', () async {
+    await run(source: staging.path, dest: dest.path, apply: true);
+
+    final original = File(p.join(staging.path, 'Takeout', 'Google Photos',
+        'Photos from 2019', 'MVIMG_20190716_120000.mp4'));
+    expect(original.existsSync(), isFalse);
+
+    final archived = File(p.join(
+        staging.path,
+        '.t2s',
+        'duplicate-videos',
+        'Takeout',
+        'Google Photos',
+        'Photos from 2019',
+        'MVIMG_20190716_120000.mp4'));
+    expect(archived.existsSync(), isTrue);
+
+    final motion = _manifest(dest)
+        .firstWhere((entry) => entry['action'] == 'skipped-motion-duplicate');
+    expect(
+        (motion['motion'] as Map<String, dynamic>)['videoAction'], 'archived');
+  });
+
+  test('purga el video suelto si se configura', () async {
+    await run(
+      source: staging.path,
+      dest: dest.path,
+      apply: true,
+      duplicateVideos: 'purge',
+    );
+
+    expect(
+      File(p.join(staging.path, 'Takeout', 'Google Photos', 'Photos from 2019',
+              'MVIMG_20190716_120000.mp4'))
+          .existsSync(),
+      isFalse,
+    );
+    expect(
+      Directory(p.join(staging.path, '.t2s', 'duplicate-videos')).existsSync(),
+      isFalse,
+    );
+    final motion = _manifest(dest)
+        .firstWhere((entry) => entry['action'] == 'skipped-motion-duplicate');
+    expect((motion['motion'] as Map<String, dynamic>)['videoAction'], 'purged');
+  });
+
+  test('con duplicate_videos=keep el video queda en el staging', () async {
+    await run(
+      source: staging.path,
+      dest: dest.path,
+      apply: true,
+      duplicateVideos: 'keep',
+    );
+
+    expect(
+      File(p.join(staging.path, 'Takeout', 'Google Photos', 'Photos from 2019',
+              'MVIMG_20190716_120000.mp4'))
+          .existsSync(),
+      isTrue,
+    );
+    final motion = _manifest(dest)
+        .firstWhere((entry) => entry['action'] == 'skipped-motion-duplicate');
+    expect((motion['motion'] as Map<String, dynamic>)['videoAction'], 'kept');
+  });
+
+  test('dry-run no mueve el video duplicado', () async {
+    await run(source: staging.path, dest: dest.path);
+
+    expect(
+      File(p.join(staging.path, 'Takeout', 'Google Photos', 'Photos from 2019',
+              'MVIMG_20190716_120000.mp4'))
+          .existsSync(),
+      isTrue,
+    );
+    expect(
+      Directory(p.join(staging.path, '.t2s', 'duplicate-videos')).existsSync(),
+      isFalse,
+    );
+  });
+
+  test('motion_policy=keep importa la imagen y el video por separado',
+      () async {
+    final result = await run(
+      source: staging.path,
+      dest: dest.path,
+      apply: true,
+      motionPolicy: 'keep',
+    );
+
+    final stats = result.mappings.single.stats!;
+    expect(stats.imported, 7);
+    expect(stats.motionSkipped, 0);
+    expect(
+      _files(dest)
+          .any((file) => p.basename(file.path) == 'MVIMG_20190716_120000.mp4'),
+      isTrue,
+    );
+    expect(
+      File(p.join(staging.path, 'Takeout', 'Google Photos', 'Photos from 2019',
+              'MVIMG_20190716_120000.mp4'))
+          .existsSync(),
+      isTrue,
+    );
+  });
+
+  test('motion_policy=mux avisa y se comporta como detect', () async {
+    final result = await run(
+      source: staging.path,
+      dest: dest.path,
+      motionPolicy: 'mux',
+    );
+
+    expect(
+      result.mappings.single.warnings.join(' '),
+      contains('mux'),
+    );
+    expect(result.mappings.single.stats!.motionSkipped, 1);
+  });
+
+  test('un par sin video embebido se importa completo', () async {
+    final esStaging = Directory(p.join(temp.path, 'es-staging'))..createSync();
+    _copyTree(Directory('fixtures-synth/takeout-es'), esStaging);
+    final esDest = Directory(p.join(temp.path, 'es-dest'));
+
+    final result = await run(
+      source: esStaging.path,
+      dest: esDest.path,
+      apply: true,
+    );
+
+    final stats = result.mappings.single.stats!;
+    expect(stats.motionSkipped, 0);
+    expect(stats.imported, 6);
+    expect(
+      _files(esDest)
+          .any((file) => p.basename(file.path) == 'PXL_20220118_090000.mp4'),
+      isTrue,
+    );
   });
 
   test('reanuda si se borra el manifiesto', () async {

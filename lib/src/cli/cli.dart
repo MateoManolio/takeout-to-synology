@@ -277,6 +277,7 @@ Future<int> _runMigrate(
     tz: tz,
     apply: apply,
     normalize: normalize,
+    duplicateVideos: config.duplicateVideos,
     concurrency: concurrency,
     logger: logger,
   );

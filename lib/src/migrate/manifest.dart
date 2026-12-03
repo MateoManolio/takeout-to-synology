@@ -24,6 +24,7 @@ class ManifestEntry {
   final List<String> albums;
   final List<String> occurrences;
   final bool? motionEmbedded;
+  final String? motionVideoAction;
   final String action;
   final String? duplicateOf;
   final String? error;
@@ -42,6 +43,7 @@ class ManifestEntry {
     required this.albums,
     required this.occurrences,
     required this.motionEmbedded,
+    required this.motionVideoAction,
     required this.action,
     required this.duplicateOf,
     required this.error,
@@ -61,7 +63,11 @@ class ManifestEntry {
         if (destSize != null) 'destSize': destSize,
         'albums': albums,
         'occurrences': occurrences,
-        if (motionEmbedded != null) 'motion': {'embedded': motionEmbedded},
+        if (motionEmbedded != null || motionVideoAction != null)
+          'motion': {
+            if (motionEmbedded != null) 'embedded': motionEmbedded,
+            if (motionVideoAction != null) 'videoAction': motionVideoAction,
+          },
         'action': action,
         if (duplicateOf != null) 'duplicateOf': duplicateOf,
         if (error != null) 'error': error,
@@ -99,6 +105,7 @@ class ManifestEntry {
       albums: _stringList(json['albums']),
       occurrences: _stringList(json['occurrences']),
       motionEmbedded: _motionEmbedded(json['motion']),
+      motionVideoAction: _motionVideoAction(json['motion']),
       action: action,
       duplicateOf:
           json['duplicateOf'] is String ? json['duplicateOf'] as String : null,
@@ -119,6 +126,12 @@ class ManifestEntry {
     if (value is! Map<String, dynamic>) return null;
     final embedded = value['embedded'];
     return embedded is bool ? embedded : null;
+  }
+
+  static String? _motionVideoAction(Object? value) {
+    if (value is! Map<String, dynamic>) return null;
+    final action = value['videoAction'];
+    return action is String ? action : null;
   }
 }
 

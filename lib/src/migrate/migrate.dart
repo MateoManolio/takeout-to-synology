@@ -84,6 +84,7 @@ Future<MigrateResult> migrate({
   String? tz,
   bool apply = false,
   bool normalize = true,
+  String duplicateVideos = 'archive',
   int concurrency = 4,
   Logger? logger,
 }) async {
@@ -160,10 +161,12 @@ Future<MigrateResult> migrate({
     final stats = await importPlan(
       planned: plan.media,
       sourceUser: mapping.user,
+      sourceRoot: mapping.source,
       manifestFor: manifestFor,
       registry: registry,
       apply: apply,
       normalize: normalize,
+      duplicateVideos: duplicateVideos,
       concurrency: concurrency,
       logger: logger,
     );

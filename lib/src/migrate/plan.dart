@@ -26,6 +26,9 @@ class PlannedMedia {
   String targetRel;
   final String? duplicateOf;
   final bool motionDuplicate;
+
+  /// SHA-256 del JPG del par, para saber si el video se puede archivar/purgar.
+  final String? motionImageSha;
   final WallClock clock;
   final SidecarMetadata? sidecar;
   final bool isVideo;
@@ -40,6 +43,7 @@ class PlannedMedia {
     required this.targetRel,
     required this.duplicateOf,
     required this.motionDuplicate,
+    required this.motionImageSha,
     required this.clock,
     required this.sidecar,
     required this.isVideo,
@@ -69,21 +73,28 @@ MigrationPlan buildMigrationPlan({
   final warnings = <String>[];
   final albumPatterns = compileAlbumGlobs(sharedAlbums);
 
-  final motionSkip = <String>{};
+  final byRel = <String, ScannedMedia>{
+    for (final item in scan.media) item.relPath: item,
+  };
+
+  // Video suelto de un motion photo con el video ya embebido → duplicado.
+  // Solo se saltea en `detect` y `mux`; con `keep` se importa el par.
+  final skippedVideos = <String, String?>{};
   if (motionPolicy != 'keep') {
     if (motionPolicy == 'mux') {
-      warnings.add('motion_policy = "mux" todavía no está implementado: '
-          'se comporta como "detect".');
+      warnings.add('motion_policy = "mux" todavía no está implementado: los '
+          'pares sin video embebido se importan como imagen + video.');
     }
     for (final pair in scan.motionPairs) {
-      if (pair.embedded) motionSkip.add(pair.videoRel);
+      if (!pair.embedded) continue;
+      skippedVideos[pair.videoRel] = byRel[pair.imageRel]?.sha256;
     }
   }
 
   final groups = <String, List<ScannedMedia>>{};
   final motionDuplicates = <ScannedMedia>[];
   for (final item in scan.media) {
-    if (motionSkip.contains(item.relPath)) {
+    if (skippedVideos.containsKey(item.relPath)) {
       motionDuplicates.add(item);
       continue;
     }
@@ -143,6 +154,7 @@ MigrationPlan buildMigrationPlan({
       targetRel: targetRel,
       duplicateOf: duplicateOf,
       motionDuplicate: false,
+      motionImageSha: null,
       clock: clock,
       sidecar: sidecar,
       isVideo: base.kind == MediaKind.video,
@@ -160,6 +172,7 @@ MigrationPlan buildMigrationPlan({
       targetRel: '',
       duplicateOf: null,
       motionDuplicate: true,
+      motionImageSha: skippedVideos[video.relPath],
       clock: wallClockFor(video.date, timezone),
       sidecar: null,
       isVideo: true,
