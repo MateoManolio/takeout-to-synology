@@ -119,6 +119,8 @@ void main() {
         .endsWith('Photos from 2019/IMG_20190714_182203.jpg'));
     expect(duplicated['albums'], ['Vacaciones 2019']);
     expect((duplicated['occurrences'] as List).length, 2);
+    expect(duplicated['sourceRoot'], staging.path);
+    expect((duplicated['destSha256'] as String).length, 64);
   });
 
   test('el mtime del destino refleja la fecha de captura', () async {

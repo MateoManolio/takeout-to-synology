@@ -12,6 +12,7 @@ import '../report/report.dart';
 import '../scan/scanner.dart';
 import '../synology/albums.dart';
 import '../synology/client.dart';
+import '../verify/verify.dart';
 import '../version.dart';
 
 /// Ejecuta el CLI de t2s y devuelve el exit code del proceso.
@@ -62,6 +63,8 @@ Future<int> runCli(List<String> args) async {
         return await _runMigrate(command, configPath, logger);
       case 'albums':
         return await _runAlbums(command, configPath, logger);
+      case 'verify':
+        return await _runVerify(command, configPath, logger);
       default:
         stdout.writeln(_usage());
         return 64;
@@ -526,6 +529,122 @@ Future<int> _runAlbums(
   return (result.errors > 0 || result.missing > 0) ? 2 : 0;
 }
 
+String _actionSummary(Map<String, int> byAction) {
+  final actions = byAction.keys.toList()..sort();
+  return [for (final action in actions) '$action ${byAction[action]}']
+      .join(' · ');
+}
+
+Future<int> _runVerify(
+  ArgResults command,
+  String? configPath,
+  Logger logger,
+) async {
+  final config = T2sConfig.load(path: configPath);
+  final deep = command['deep'] as bool;
+  final manifestFlags =
+      (command['manifest'] as List<String>? ?? const <String>[]).toList();
+  final destFlags =
+      (command['dest'] as List<String>? ?? const <String>[]).toList();
+  final sourceFlags =
+      (command['source'] as List<String>? ?? const <String>[]).toList();
+  final sharedRoot = (command['shared-root'] as String?) ?? config.sharedRoot;
+
+  final manifests = <String>[];
+  if (manifestFlags.isNotEmpty) {
+    manifests.addAll(manifestFlags);
+  } else {
+    final roots = <String>{
+      ...destFlags,
+      for (final user in config.users) user.home,
+      if (sharedRoot != null) sharedRoot,
+    };
+    for (final root in roots) {
+      final file = p.join(root, '.t2s', 'manifest.jsonl');
+      if (File(file).existsSync()) manifests.add(file);
+    }
+  }
+  if (manifests.isEmpty) {
+    throw const FormatException('No se encontraron manifiestos: pasá '
+        '--manifest o --dest de un destino ya migrado.');
+  }
+
+  final sources = sourceFlags.isNotEmpty
+      ? sourceFlags
+      : [for (final user in config.users) user.takeout];
+
+  logger.info('Verificación${deep ? ' (hash profundo)' : ''}');
+
+  final result = await verifyManifests(
+    manifestFiles: manifests,
+    sourceRoots: sources,
+    deep: deep,
+    logger: logger,
+  );
+
+  for (final space in result.spaces) {
+    logger.info('');
+    logger.info('[destino] ${space.root}');
+    logger.info('  Manifiesto: ${space.lines} líneas '
+        '(${_actionSummary(space.byAction)})');
+    logger.info('  Archivos: ${space.expected} esperados · '
+        '${space.present} presentes · ${space.missing} faltan · '
+        '${space.sizeMismatched} con tamaño distinto');
+    if (deep) {
+      final without = space.withoutDestHash > 0
+          ? ' · ${space.withoutDestHash} sin hash registrado'
+          : '';
+      logger.info('  Hash: ${space.hashChecked} verificados · '
+          '${space.hashMismatched} distintos$without');
+    }
+    if (space.unresolvedErrors > 0) {
+      logger.error('  Errores sin resolver: ${space.unresolvedErrors}');
+    }
+    for (final problem in space.problems.take(20)) {
+      logger.warn('  $problem');
+    }
+    if (space.problems.length > 20 || space.problemsTruncated) {
+      logger.warn('  … (lista completa en el reporte JSON)');
+    }
+  }
+
+  for (final source in result.sources) {
+    logger.info('');
+    logger.info('[origen] ${source.source}');
+    if (!source.verifiable) {
+      logger.warn('  Sin entradas con sourceRoot para este staging: no se '
+          'puede verificar la cobertura (¿manifiesto de una versión vieja?).');
+      continue;
+    }
+    logger.info('  Medios: ${source.mediaFiles} · '
+        'contabilizados ${source.accounted} · '
+        'sin contabilizar ${source.unaccounted}');
+    for (final path in source.unaccountedPaths.take(20)) {
+      logger.warn('  sin contabilizar: $path');
+    }
+    if (source.unaccountedPaths.length > 20) {
+      logger.warn('  … (lista completa en el reporte JSON)');
+    }
+  }
+
+  logger
+    ..info('')
+    ..info('Resultado: ${result.ok ? 'OK' : 'con problemas'} · '
+        '${result.missing} faltan · '
+        '${result.sizeMismatches} tamaño · '
+        '${result.hashMismatches} hash · '
+        '${result.unresolvedErrors} errores sin resolver · '
+        '${result.unaccounted} sin contabilizar');
+
+  final reportPath = command['report'] as String?;
+  if (reportPath != null) {
+    writeVerifyReportJson(result, reportPath);
+    logger.info('Reporte JSON: $reportPath');
+  }
+
+  return result.ok ? 0 : 2;
+}
+
 ArgParser _buildParser() {
   final parser = ArgParser()..addFlag('help', abbr: 'h', negatable: false);
   _addGlobalOptions(parser);
@@ -592,6 +711,18 @@ ArgParser _buildParser() {
         negatable: false, help: 'Solo login y lectura (diagnóstico de la API)')
     ..addOption('report', help: 'Escribir el resumen de álbumes en JSON');
 
+  parser.addCommand('verify', _commandParser())
+    ..addMultiOption('dest',
+        abbr: 'd', help: 'Destino con manifiesto (repetible)')
+    ..addOption('shared-root', help: 'Raíz del espacio compartido')
+    ..addMultiOption('manifest', help: 'Manifiesto JSONL explícito (repetible)')
+    ..addMultiOption('source',
+        abbr: 's', help: 'Staging a verificar como origen (repetible)')
+    ..addFlag('deep',
+        negatable: false, help: 'Comparar hashes de destino (más lento)')
+    ..addOption('report',
+        help: 'Escribir el resultado de la verificación en JSON');
+
   return parser;
 }
 
@@ -627,6 +758,7 @@ Comandos:
   normalize Escribe EXIF/QuickTime/GPS a partir de los sidecars (dry-run por defecto)
   migrate   Copia al destino con deduplicación, routing de álbumes y manifiesto
   albums    Crea los álbumes en Synology Photos por API (dry-run por defecto)
+  verify    Verifica destinos y cobertura del origen contra los manifiestos
   version   Muestra la versión
 
 Opciones de ingest:
@@ -662,6 +794,14 @@ Opciones de albums:
       --batch-size N    Fotos por llamada add_item (default: 100)
       --check           Solo login y lectura (diagnóstico de la API)
       --report <ruta>   Resumen de álbumes en JSON
+
+Opciones de verify:
+  -d, --dest <ruta>     Destino con manifiesto (repetible)
+      --shared-root <r> Raíz del espacio compartido
+      --manifest <ruta> Manifiesto JSONL explícito (repetible)
+  -s, --source <ruta>   Staging a verificar como origen (repetible)
+      --deep            Comparar hashes de destino (más lento)
+      --report <ruta>   Resultado en JSON
 
 Opciones globales (antes o después del comando):
   -c, --config <ruta>   Archivo de configuración TOML (default: ./t2s.toml)

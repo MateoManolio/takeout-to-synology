@@ -16,11 +16,13 @@ class ManifestEntry {
   final int size;
   final String src;
   final String sourceUser;
+  final String? sourceRoot;
   final String dateSource;
   final DateTime? takenAt;
   final String? destRel;
   final String destRoot;
   final int? destSize;
+  final String? destSha256;
   final List<String> albums;
   final List<String> occurrences;
   final bool? motionEmbedded;
@@ -35,11 +37,13 @@ class ManifestEntry {
     required this.size,
     required this.src,
     required this.sourceUser,
+    required this.sourceRoot,
     required this.dateSource,
     required this.takenAt,
     required this.destRel,
     required this.destRoot,
     required this.destSize,
+    required this.destSha256,
     required this.albums,
     required this.occurrences,
     required this.motionEmbedded,
@@ -56,11 +60,13 @@ class ManifestEntry {
         'size': size,
         'src': src,
         'sourceUser': sourceUser,
+        if (sourceRoot != null) 'sourceRoot': sourceRoot,
         if (takenAt != null) 'takenAt': takenAt!.toUtc().toIso8601String(),
         'dateSource': dateSource,
         if (destRel != null) 'dest': destRel,
         'destRoot': destRoot,
         if (destSize != null) 'destSize': destSize,
+        if (destSha256 != null) 'destSha256': destSha256,
         'albums': albums,
         'occurrences': occurrences,
         if (motionEmbedded != null || motionVideoAction != null)
@@ -96,12 +102,16 @@ class ManifestEntry {
       src: json['src'] is String ? json['src'] as String : '',
       sourceUser:
           json['sourceUser'] is String ? json['sourceUser'] as String : '',
+      sourceRoot:
+          json['sourceRoot'] is String ? json['sourceRoot'] as String? : null,
       dateSource:
           json['dateSource'] is String ? json['dateSource'] as String : '',
       takenAt: takenAt,
       destRel: json['dest'] is String ? json['dest'] as String : null,
       destRoot: destRoot is String ? destRoot : '',
       destSize: json['destSize'] is int ? json['destSize'] as int : null,
+      destSha256:
+          json['destSha256'] is String ? json['destSha256'] as String : null,
       albums: _stringList(json['albums']),
       occurrences: _stringList(json['occurrences']),
       motionEmbedded: _motionEmbedded(json['motion']),

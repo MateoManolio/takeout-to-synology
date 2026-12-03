@@ -6,6 +6,7 @@ import '../migrate/migrate.dart';
 import '../scan/scanner.dart';
 import '../synology/albums.dart';
 import '../takeout/classify.dart';
+import '../verify/verify.dart';
 import '../version.dart';
 
 /// Imprime el resumen del inventario en la consola.
@@ -132,6 +133,20 @@ void writeAlbumsReportJson(AlbumsRunResult result, String path) {
         'errors': result.errors,
       },
       'elapsedSeconds': result.elapsed.inMilliseconds / 1000,
+    }),
+  );
+}
+
+/// Escribe el resultado de una verificación en JSON.
+void writeVerifyReportJson(VerifyResult result, String path) {
+  final file = File(path);
+  file.parent.createSync(recursive: true);
+  file.writeAsStringSync(
+    const JsonEncoder.withIndent('  ').convert({
+      'tool': 't2s',
+      'version': t2sVersion,
+      'generatedAt': DateTime.now().toUtc().toIso8601String(),
+      ...result.toJson(),
     }),
   );
 }

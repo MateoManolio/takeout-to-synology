@@ -95,6 +95,7 @@ Future<ImportStats> importPlan({
             manifest.append(_entry(
               item,
               sourceUser: sourceUser,
+              sourceRoot: sourceRoot,
               action: 'skipped-duplicate',
               duplicateOf: item.duplicateOf,
             ));
@@ -110,6 +111,7 @@ Future<ImportStats> importPlan({
           await _importOne(
             item: item,
             sourceUser: sourceUser,
+            sourceRoot: sourceRoot,
             manifest: manifest,
             registry: registry,
             stats: stats,
@@ -123,6 +125,7 @@ Future<ImportStats> importPlan({
         manifest.append(_entry(
           item,
           sourceUser: sourceUser,
+          sourceRoot: sourceRoot,
           action: 'error',
           error: '$error',
         ));
@@ -163,6 +166,7 @@ Future<ImportStats> importPlan({
         manifestFor(item.destRoot).append(_entry(
           item,
           sourceUser: sourceUser,
+          sourceRoot: sourceRoot,
           action: 'error',
           error: error.message,
         ));
@@ -179,6 +183,7 @@ Future<ImportStats> importPlan({
       manifestFor(item.destRoot).append(_entry(
         item,
         sourceUser: sourceUser,
+        sourceRoot: sourceRoot,
         action: 'skipped-motion-duplicate',
         videoAction: videoAction,
       ));
@@ -228,6 +233,7 @@ void _purgeVideo(PlannedMedia item, String sourceRoot) {
 Future<void> _importOne({
   required PlannedMedia item,
   required String sourceUser,
+  required String sourceRoot,
   required ManifestLog manifest,
   required ImportRegistry registry,
   required ImportStats stats,
@@ -253,16 +259,20 @@ Future<void> _importOne({
   var target = File(p.join(item.destRoot, item.targetRel));
   if (target.existsSync()) {
     final stat = target.statSync();
-    if (stat.size == item.size && await sha256File(target) == item.sha256) {
+    final existingHash =
+        stat.size == item.size ? await sha256File(target) : null;
+    if (existingHash == item.sha256) {
       // Archivo idéntico al origen que no estaba en el manifiesto (por
       // ejemplo, manifiesto borrado). Se registra una sola vez.
       if (known == null) {
         final entry = _entry(
           item,
           sourceUser: sourceUser,
+          sourceRoot: sourceRoot,
           action: 'skipped-existing',
           destRel: item.targetRel,
           destSize: stat.size,
+          destSha256: existingHash,
         );
         manifest.append(entry);
         registry.register(entry);
@@ -276,12 +286,15 @@ Future<void> _importOne({
 
   await _copyAndNormalize(item, normalize: normalize);
   final destStat = target.statSync();
+  final destHash = await sha256File(target);
   final entry = _entry(
     item,
     sourceUser: sourceUser,
+    sourceRoot: sourceRoot,
     action: 'imported',
     destRel: item.targetRel,
     destSize: destStat.size,
+    destSha256: destHash,
   );
   manifest.append(entry);
   registry.register(entry);
@@ -320,9 +333,11 @@ Future<void> _copyAndNormalize(
 ManifestEntry _entry(
   PlannedMedia item, {
   required String sourceUser,
+  required String sourceRoot,
   required String action,
   String? destRel,
   int? destSize,
+  String? destSha256,
   String? duplicateOf,
   String? videoAction,
   String? error,
@@ -332,6 +347,7 @@ ManifestEntry _entry(
     size: item.size,
     src: item.media.relPath,
     sourceUser: sourceUser,
+    sourceRoot: sourceRoot,
     dateSource: item.media.date.source.name,
     takenAt: item.clock.instantUtc,
     destRel: destRel ??
@@ -340,6 +356,7 @@ ManifestEntry _entry(
             : item.targetRel),
     destRoot: item.destRoot,
     destSize: destSize,
+    destSha256: destSha256,
     albums: item.albums,
     occurrences: item.occurrences,
     motionEmbedded: item.motionDuplicate ? true : null,
