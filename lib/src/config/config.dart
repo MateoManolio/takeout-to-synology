@@ -1,0 +1,159 @@
+import 'dart:io';
+
+import 'package:toml/toml.dart';
+
+/// Un mapeo takeout → destino personal de Synology (tabla `[[users]]` del TOML).
+class UserMapping {
+  final String takeout;
+  final String home;
+  final String? owner;
+
+  const UserMapping({required this.takeout, required this.home, this.owner});
+
+  Map<String, Object?> toJson() => {
+        'takeout': takeout,
+        'home': home,
+        if (owner != null) 'owner': owner,
+      };
+}
+
+/// Configuración de t2s.
+///
+/// Prioridad: flags del CLI > variables de entorno `T2S_*` > archivo TOML >
+/// defaults. El archivo por defecto es `./t2s.toml` si existe.
+class T2sConfig {
+  static const motionPolicies = {'detect', 'keep', 'mux'};
+  static const duplicateVideoPolicies = {'archive', 'purge', 'keep'};
+  static const missingDestPolicies = {'warn', 'fail', 'fallback'};
+
+  final String? tz;
+  final String folderTemplate;
+  final String motionPolicy;
+  final String duplicateVideos;
+  final String onMissingDest;
+  final String? sharedRoot;
+  final List<String> sharedAlbums;
+  final List<UserMapping> users;
+  final String? staging;
+
+  const T2sConfig({
+    this.tz,
+    this.folderTemplate = '{yyyy}/{yyyy-MM}',
+    this.motionPolicy = 'detect',
+    this.duplicateVideos = 'archive',
+    this.onMissingDest = 'warn',
+    this.sharedRoot,
+    this.sharedAlbums = const [],
+    this.users = const [],
+    this.staging,
+  });
+
+  /// Carga la configuración desde [path], o desde `./t2s.toml` si existe, y
+  /// superpone las variables de entorno de [env].
+  ///
+  /// Lanza [FormatException] si el archivo no existe o hay valores inválidos.
+  static T2sConfig load({String? path, Map<String, String>? env}) {
+    final environment = env ?? Platform.environment;
+    final file = _resolveFile(path);
+    final table = file == null ? const <String, Object?>{} : _parse(file);
+
+    String? envOr(String envKey, String? fileValue) =>
+        environment['T2S_$envKey'] ?? fileValue;
+
+    final config = T2sConfig(
+      tz: envOr('TZ', _string(table, 'tz')),
+      folderTemplate:
+          envOr('FOLDER_TEMPLATE', _string(table, 'folder_template')) ??
+              '{yyyy}/{yyyy-MM}',
+      motionPolicy:
+          envOr('MOTION_POLICY', _string(table, 'motion_policy')) ?? 'detect',
+      duplicateVideos:
+          envOr('DUPLICATE_VIDEOS', _string(table, 'duplicate_videos')) ??
+              'archive',
+      onMissingDest:
+          envOr('ON_MISSING_DEST', _string(table, 'on_missing_dest')) ?? 'warn',
+      sharedRoot: envOr('SHARED_ROOT', _string(table, 'shared_root')),
+      sharedAlbums: _stringList(table, 'shared_albums') ?? const [],
+      users: _users(table['users']),
+      staging: envOr('STAGING', _string(table, 'staging')),
+    );
+    config._validate();
+    return config;
+  }
+
+  void _validate() {
+    void check(String label, String value, Set<String> allowed) {
+      if (!allowed.contains(value)) {
+        throw FormatException(
+            '$label inválido: "$value" (permitidos: ${allowed.join(', ')})');
+      }
+    }
+
+    check('motion_policy', motionPolicy, motionPolicies);
+    check('duplicate_videos', duplicateVideos, duplicateVideoPolicies);
+    check('on_missing_dest', onMissingDest, missingDestPolicies);
+  }
+
+  static File? _resolveFile(String? path) {
+    if (path != null) {
+      final file = File(path);
+      if (!file.existsSync()) {
+        throw FormatException('No existe el archivo de configuración: $path');
+      }
+      return file;
+    }
+    final defaultFile = File('t2s.toml');
+    return defaultFile.existsSync() ? defaultFile : null;
+  }
+
+  static Map<String, Object?> _parse(File file) {
+    try {
+      return Map<String, Object?>.from(
+          TomlDocument.parse(file.readAsStringSync()).toMap());
+    } catch (error) {
+      throw FormatException('TOML inválido en ${file.path}: $error');
+    }
+  }
+
+  static String? _string(Map<String, Object?> table, String key) {
+    final value = table[key];
+    if (value == null) return null;
+    if (value is String) return value;
+    throw FormatException('"$key" debe ser un string, se encontró: $value');
+  }
+
+  static List<String>? _stringList(Map<String, Object?> table, String key) {
+    final value = table[key];
+    if (value == null) return null;
+    if (value is List && value.every((item) => item is String)) {
+      return value.cast<String>();
+    }
+    throw FormatException(
+        '"$key" debe ser una lista de strings, se encontró: $value');
+  }
+
+  static List<UserMapping> _users(Object? value) {
+    if (value == null) return const [];
+    if (value is! List) {
+      throw const FormatException(
+          '"users" debe ser una lista de tablas [[users]]');
+    }
+    return [
+      for (final item in value)
+        if (item is Map)
+          UserMapping(
+            takeout: _requiredString(item, 'takeout'),
+            home: _requiredString(item, 'home'),
+            owner: item['owner'] is String ? item['owner'] as String : null,
+          )
+        else
+          throw FormatException('Entrada de "users" inválida: $item'),
+    ];
+  }
+
+  static String _requiredString(Map<Object?, Object?> table, String key) {
+    final value = table[key];
+    if (value is String && value.isNotEmpty) return value;
+    throw FormatException('"$key" es obligatorio en cada entrada de [[users]]');
+  }
+}

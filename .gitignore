@@ -6,11 +6,15 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 
+# Dart
+.dart_tool/
+build/
+
 # macOS
 .DS_Store
 ._*
 
-# Datos personales: los fixtures no se versionan
+# Datos personales: los fixtures reales no se versionan
 fixtures/*
 !fixtures/README.md
 

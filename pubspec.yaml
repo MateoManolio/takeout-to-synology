@@ -1,0 +1,19 @@
+name: takeout_to_synology
+description: Migración verificable de Google Photos (Takeout) a Synology Photos.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+
+executables:
+  t2s: t2s
+dependencies:
+  archive: ^4.7.1
+  args: ^2.7.0
+  crypto: ^3.0.8
+  path: ^1.9.1
+  toml: ^0.18.0
+dev_dependencies:
+  lints: ^6.1.0
+  test: ^1.33.0
