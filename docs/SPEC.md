@@ -19,17 +19,18 @@
 
 ## 2. Experimento 0 (gate de la feature estrella)
 
-Antes de implementar la política `mux`:
+**Hallazgo previo (2026-12-03):** Google Takeout **ya exporta los JPG como motion photos** (`MotionPhoto=1` + video embebido). El `.MP4` que viene al lado es una copia suelta del mismo video. No hay que muxear nada: hay que **evitar el duplicado**.
 
-1. Muxear 5 pares reales con MotionPhoto2.
-2. Copiarlos a `/photo/prueba/` en el NAS.
-3. Reindexar desde Synology Photos.
-4. Verificar: ¿aparece el ícono de motion? ¿reproduce con audio?
+Experimento, entonces:
 
-- **Resultado positivo** → `mux` es el default.
-- **Resultado negativo** → `mux` queda como opción experimental y el default pasa a `keep`.
+1. Copiar **solo los JPG** (sin sus `.MP4`) de 5 pares reales a `/photo/prueba/`.
+2. Reindexar desde Synology Photos.
+3. Verificar: ¿aparece el ícono de motion? ¿reproduce con audio?
 
-*Estado: muxer validado localmente (XMP correcto). Falta la verificación en Synology.*
+- **Positivo** → `detect` (descartar el MP4 duplicado) es el default y no hace falta MotionPhoto2 para Takeout.
+- **Negativo** → probar el mismo JPG muxeado por MotionPhoto2 (versión 2/3), y si tampoco, el default pasa a `keep`.
+
+*Estado: el XMP de los JPG está validado localmente. Falta la verificación en Synology.*
 
 ## 3. Pipeline
 
@@ -37,7 +38,7 @@ Antes de implementar la política `mux`:
 |---|---|---|---|
 | **ingest** | `.zip` o carpeta `Takeout/` | árbol descomprimido | locale-agnóstico |
 | **normalize** | medios + sidecars `.json` | EXIF con fecha/GPS | reutiliza gpth v3 o port propio |
-| **media policy** | pares imagen+video | archivo único o par | `keep` / `mux` / `unmux` |
+| **media policy** | pares imagen+video | imagen motion + video archivado | `detect` (default) / `keep` / `mux` |
 | **dedupe** | medios normalizados | copia única + manifiesto | hash SHA-256 |
 | **import** | copia única | destino en el NAS | rutas + `chown` |
 | **verify** | manifiesto | reporte | conteos + hashes |
@@ -66,7 +67,7 @@ t2s albums --manifest /destino/.t2s/manifest.jsonl \
 |---|---|---|
 | `--source` | — | carpeta con zips o con `Takeout/` |
 | `--dest` | — | destino (`/photo/<user>` o `/home/Photos`) |
-| `--motion-policy` | `keep` | `keep` \| `mux` \| `unmux` |
+| `--motion-policy` | `detect` | `detect` (JPG con motion embebido → archiva el MP4 duplicado) \| `keep` \| `mux` (solo fuentes sin motion embebido) |
 | `--dedupe` | `single-copy` | `single-copy` \| `album-copy` \| `none` |
 | `--album-mode` | `manifest` | `manifest` (API después) \| `folders` |
 | `--dry-run` / `--apply` | `dry-run` | seguridad |
@@ -126,6 +127,8 @@ Manifiesto en **JSON Lines**, una línea por medio:
 **ADR-3 · Copia única + manifiesto de álbumes.** Duplicar archivos por álbum ensucia la cronología de Photos (no deduplica). Se guarda una sola copia física y las pertenencias a álbumes en el manifiesto; los álbumes se crean por API. Si la API no está, `--album-mode folders`.
 
 **ADR-4 · Deduplicar por hash, nunca por nombre.** Ya se observaron archivos con el mismo nombre y distinto tamaño (original vs editado). Deduplicar por nombre borra fotos legítimas.
+
+**ADR-5 · No muxear Takeout: ya viene muxeado.** Los JPG de Google Photos tienen el video embebido (`MotionPhoto=1`); el `.MP4` suelto es una copia. El default `detect` archiva ese video en `.t2s/duplicate-videos/` (o lo borra con `--purge`) para no duplicar en la cronología. MotionPhoto2 queda para fuentes que sí traen los medios separados (iCloud, exports manuales, Samsung).
 
 ## 11. Riesgos
 

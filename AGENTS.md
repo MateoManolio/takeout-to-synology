@@ -15,7 +15,8 @@ Nació de una migración real de una familia de 6 personas (≈1,5 TB) a un Xpen
 - **Validado a mano:**
   - Takeout → `gpth` v3 (Dart) funciona, pero **rompe con carpetas en español** (`Google Fotos`, `Fotos del 2022`).
   - `gpth --albums duplicate-copy` genera copias reales en álbumes (el modo por defecto `shortcut` crea symlinks que se rompen fuera del contenedor).
-  - Pares `JPG + MP4` del Takeout se pueden recomponer con **MotionPhoto2** en un único archivo con XMP `MotionPhoto=1` (verificado con `exiftool`).
+  - **Los JPG del Takeout ya vienen como motion photo**: XMP `MotionPhoto=1` + video embebido (verificado con `exiftool` sobre los fixtures). MotionPhoto2 los detecta y los saltea con `"is already a motion photo, skipping muxing"`, que es el comportamiento correcto.
+  - El `.MP4` que acompaña a cada JPG es una **copia suelta del mismo video** (≈5,8 MB vs JPG de ≈10 MB que ya lo contiene). Importar los dos genera un **video duplicado** en Synology Photos.
   - `gpth --copy` es obligatorio cuando origen y destino están en volúmenes distintos (o subvolúmenes Btrfs distintos): `rename()` falla con `EXDEV`.
 - **Pendiente:** el experimento que define la feature estrella: ¿Synology Photos reconoce como motion photo un archivo recomponido por MotionPhoto2? (ver `docs/SPEC.md` → Experimento 0).
 

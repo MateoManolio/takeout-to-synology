@@ -58,6 +58,7 @@
 
 ## G. Hallazgos propios (no están upstream)
 
+- **Takeout ya entrega los motion photos armados**: el JPG trae `MotionPhoto=1` + video embebido y el `.MP4` al lado es una copia suelta. MotionPhoto2 lo detecta y saltea ("already a motion photo"). Consecuencia de diseño: el trabajo no es muxear, es **archivar/eliminar el video duplicado** y verificar que Synology reconozca el JPG.
 - **Bug en MotionPhoto2**: `--output-directory` junto con `--input-image/--input-video` lanza `TypeError` porque compara `copy_unmuxed is not None` en vez de `is True`. Workaround: usar `--output-file`. Candidato a PR.
 - **Colisiones de nombre**: mismo basename con distinto tamaño (original vs editado) → deduplicar por hash, no por nombre.
 - **Subvolúmenes Btrfs**: `rename()` falla incluso dentro del mismo volumen si cambia la carpeta compartida (`EXDEV`). Documentar como regla de destino.
