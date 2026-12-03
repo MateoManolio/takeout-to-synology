@@ -22,6 +22,7 @@ Future<void> main(List<String> args) async {
   final jpegF = _insertSegment(baseJpeg, 0xFE, utf8.encode('pixel'));
   final jpegG = _insertSegment(baseJpeg, 0xFE, utf8.encode('pixel-pair'));
   final jpegH = _insertSegment(baseJpeg, 0xFE, utf8.encode('album-mixed-year'));
+  final realMp4 = await _generateBaseMp4();
 
   final videoMotion = _fakeMp4(seed: 1);
   final videoPair = _fakeMp4(seed: 2);
@@ -72,28 +73,52 @@ Future<void> main(List<String> args) async {
   _write('$esRoot/Cumple 2022/IMG_20211231_235959.jpg', jpegH);
   _write('$esRoot/Cumple 2022/VID_20220117_101010.mp4', videoAlbum);
 
+  // Muestras para los tests de normalize: un JPEG y un MP4 válidos de verdad
+  // (exiftool necesita un contenedor real para escribir QuickTime).
+  _write('$outDir/normalize/photo.jpg', jpegA);
+  _write('$outDir/normalize/video.mp4', realMp4);
+
   stdout.writeln('Fixtures generados en $outDir');
 }
 
 Future<Uint8List> _generateBaseJpeg() async {
+  return _runFfmpeg([
+    '-f',
+    'lavfi',
+    '-i',
+    'color=c=gray:s=2x2',
+    '-frames:v',
+    '1',
+  ], extension: '.jpg');
+}
+
+Future<Uint8List> _generateBaseMp4() async {
+  return _runFfmpeg([
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc=duration=1:size=32x32:rate=10',
+    '-pix_fmt',
+    'yuv420p',
+  ], extension: '.mp4');
+}
+
+Future<Uint8List> _runFfmpeg(
+  List<String> inputArgs, {
+  required String extension,
+}) async {
   final tempDir = Directory.systemTemp.createTempSync('t2s-fixtures-');
   try {
-    final target = '${tempDir.path}/base.jpg';
+    final target = '${tempDir.path}/out$extension';
     final result = await Process.run('ffmpeg', [
       '-y',
       '-loglevel',
       'error',
-      '-f',
-      'lavfi',
-      '-i',
-      'color=c=gray:s=2x2',
-      '-frames:v',
-      '1',
+      ...inputArgs,
       target,
     ]);
     if (result.exitCode != 0) {
-      throw StateError(
-          'ffmpeg falló generando el JPEG base:\n${result.stderr}');
+      throw StateError('ffmpeg falló generando el fixture:\n${result.stderr}');
     }
     return File(target).readAsBytesSync();
   } finally {

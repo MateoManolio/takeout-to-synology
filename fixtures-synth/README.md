@@ -40,6 +40,14 @@ sintético mínimo (cajas `ftyp` + `mdat`). El motion photo arma un XMP
 `GCamera:MotionPhoto="1"` real y appendea el video, igual que un archivo de
 Google Photos.
 
+## `normalize/`
+
+Muestras para los tests de la etapa `normalize`:
+
+- `photo.jpg`: JPEG mínimo válido.
+- `video.mp4`: MP4 real (1 s, 32×32, generado con `ffmpeg`) para que `exiftool`
+  pueda escribir fechas QuickTime.
+
 ## Regenerar
 
 Requiere `ffmpeg` en el PATH (solo para regenerar; el CI usa lo commiteado):
