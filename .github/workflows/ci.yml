@@ -23,3 +23,5 @@ jobs:
         run: dart analyze --fatal-infos
       - name: Tests
         run: dart test
+      - name: Compilar binario
+        run: dart compile exe bin/t2s.dart -o /tmp/t2s
