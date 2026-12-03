@@ -13,6 +13,8 @@ jobs:
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: stable
+      - name: exiftool
+        run: sudo apt-get update && sudo apt-get install -y libimage-exiftool-perl
       - name: Dependencias
         run: dart pub get
       - name: Formato
