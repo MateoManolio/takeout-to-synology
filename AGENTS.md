@@ -18,7 +18,8 @@ Nació de una migración real de una familia de 6 personas (≈1,5 TB) a un Xpen
   - **Los JPG del Takeout ya vienen como motion photo**: XMP `MotionPhoto=1` + video embebido (verificado con `exiftool` sobre los fixtures). MotionPhoto2 los detecta y los saltea con `"is already a motion photo, skipping muxing"`, que es el comportamiento correcto.
   - El `.MP4` que acompaña a cada JPG es una **copia suelta del mismo video** (≈5,8 MB vs JPG de ≈10 MB que ya lo contiene). Importar los dos genera un **video duplicado** en Synology Photos.
   - `gpth --copy` es obligatorio cuando origen y destino están en volúmenes distintos (o subvolúmenes Btrfs distintos): `rename()` falla con `EXDEV`.
-- **Pendiente:** el experimento que define la feature estrella: ¿Synology Photos reconoce como motion photo un archivo recomponido por MotionPhoto2? (ver `docs/SPEC.md` → Experimento 0).
+- **Experimento 0: RESUELTO, positivo (2026-12-03).** Synology Photos **sí reconoce** los JPG motion embebidos del Takeout (verificado con pares reales en el NAS). `--motion-policy detect` confirmado como default: importar el JPG y archivar/purgar el `.MP4` duplicado.
+- **Stack decidido:** Dart + `exiftool` (subprocess), pipeline propio portando algoritmos de gpth (Apache-2.0) y MotionPhoto2 (MIT), licencia MIT. Manda `docs/PLAN.md` mientras SPEC se sincroniza.
 
 ## Entorno de desarrollo
 
@@ -58,6 +59,7 @@ takeout-to-synology/
 ├── AGENTS.md              # este archivo
 ├── README.md              # vista general
 ├── docs/
+│   ├── PLAN.md            # plan de implementación: decisiones + roadmap
 │   ├── SPEC.md            # especificación funcional y CLI
 │   └── IMPROVEMENTS.md    # issues de upstream mapeados a features
 ├── fixtures/
@@ -97,7 +99,7 @@ takeout-to-synology/
 5. **Nada de symlinks en la salida.** El modo `shortcut` de gpth no es portable; usar copias o hardlinks del mismo filesystem.
 6. **Idioma:** documentación y mensajes al usuario en **español**; identificadores, código y nombres de archivo en **inglés**.
 7. **Tests con fixtures reales**, no con imágenes inventadas. Los fixtures no se commitean.
-8. **Commits** en formato conventional: `feat:`, `fix:`, `docs:`, `chore:`.
+8. **Commits en gitmoji, por funcionalidad.** El repo se publica como open source en GitHub: al terminar cada funcionalidad o avance autosuficiente se commitea — más commits chicos > un mega-commit. Formato: emoji gitmoji + mensaje corto en inglés, ej. `:tada: first commit`, `:sparkles: add scan command`, `:bug: fix sidecar match with (1) suffix`. Tabla completa en `docs/PLAN.md` §8.
 
 ## Trampas conocidas (ya nos pasaron)
 

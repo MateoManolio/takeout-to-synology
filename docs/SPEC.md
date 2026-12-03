@@ -30,7 +30,7 @@ Experimento, entonces:
 - **Positivo** → `detect` (descartar el MP4 duplicado) es el default y no hace falta MotionPhoto2 para Takeout.
 - **Negativo** → probar el mismo JPG muxeado por MotionPhoto2 (versión 2/3), y si tampoco, el default pasa a `keep`.
 
-*Estado: el XMP de los JPG está validado localmente. Falta la verificación en Synology.*
+*Estado: RESUELTO — positivo (2026-12-03). Synology Photos reconoce los JPG motion embebidos del Takeout, verificado con pares reales en el NAS. `detect` confirmado como default. Las decisiones y el roadmap que siguen manda `docs/PLAN.md`.*
 
 ## 3. Pipeline
 
