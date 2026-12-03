@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../logger.dart';
+import '../migrate/migrate.dart';
 import '../scan/scanner.dart';
 import '../takeout/classify.dart';
 import '../version.dart';
@@ -64,6 +65,50 @@ void writeScanReportJson(ScanResult result, String path) {
       'version': t2sVersion,
       'generatedAt': DateTime.now().toUtc().toIso8601String(),
       ...result.toJson(),
+    }),
+  );
+}
+
+/// Escribe el resumen de una migración en JSON.
+void writeMigrateReportJson(MigrateResult result, String path) {
+  final file = File(path);
+  file.parent.createSync(recursive: true);
+  file.writeAsStringSync(
+    const JsonEncoder.withIndent('  ').convert({
+      'tool': 't2s',
+      'version': t2sVersion,
+      'generatedAt': DateTime.now().toUtc().toIso8601String(),
+      'applied': result.applied,
+      'mappings': [
+        for (final mapping in result.mappings)
+          {
+            'user': mapping.mapping.user,
+            'source': mapping.mapping.source,
+            'dest': mapping.resolvedDest ?? mapping.mapping.dest,
+            'skipped': mapping.skipped,
+            'warnings': mapping.warnings,
+            'actions': mapping.stats == null
+                ? null
+                : {
+                    'imported': mapping.stats!.imported,
+                    'skippedExisting': mapping.stats!.skippedExisting,
+                    'skippedDuplicate': mapping.stats!.skippedDuplicate,
+                    'motionSkipped': mapping.stats!.motionSkipped,
+                    'errors': mapping.stats!.errors,
+                    'bytesCopied': mapping.stats!.bytesCopied,
+                  },
+            'errors': mapping.stats?.errorMessages ?? const [],
+          },
+      ],
+      'totals': {
+        'imported': result.imported,
+        'skippedExisting': result.skippedExisting,
+        'skippedDuplicate': result.skippedDuplicate,
+        'motionSkipped': result.motionSkipped,
+        'errors': result.errors,
+        'bytesCopied': result.bytesCopied,
+      },
+      'elapsedSeconds': result.elapsed.inMilliseconds / 1000,
     }),
   );
 }

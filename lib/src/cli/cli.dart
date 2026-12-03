@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import '../config/config.dart';
 import '../ingest/ingest.dart';
 import '../logger.dart';
+import '../migrate/migrate.dart';
 import '../normalize/normalize.dart';
 import '../report/report.dart';
 import '../scan/scanner.dart';
@@ -55,6 +56,8 @@ Future<int> runCli(List<String> args) async {
         return await _runScan(command, configPath, logger);
       case 'normalize':
         return await _runNormalize(command, configPath, logger);
+      case 'migrate':
+        return await _runMigrate(command, configPath, logger);
       default:
         stdout.writeln(_usage());
         return 64;
@@ -210,6 +213,130 @@ String _dateSourceLabel(DateSource source) => switch (source) {
       DateSource.unknown => 'desconocida',
     };
 
+Future<int> _runMigrate(
+  ArgResults command,
+  String? configPath,
+  Logger logger,
+) async {
+  final config = T2sConfig.load(path: configPath);
+  final source = command['source'] as String?;
+  final dest = command['dest'] as String?;
+  final apply = command['apply'] as bool;
+  final normalize = command['normalize'] as bool;
+  final tz = (command['tz'] as String?) ?? config.tz;
+  final concurrency = int.tryParse(command['concurrency'] as String) ?? 4;
+  if (concurrency < 1) {
+    throw const FormatException('--concurrency debe ser al menos 1');
+  }
+
+  List<MigrationMapping> mappings;
+  if (source != null || dest != null) {
+    if (source == null || dest == null) {
+      throw const FormatException('--source y --dest deben usarse juntos');
+    }
+    mappings = [MigrationMapping(source: source, dest: dest)];
+  } else {
+    if (config.users.isEmpty) {
+      throw const FormatException(
+          'Definí [[users]] en t2s.toml o pasá --source y --dest');
+    }
+    mappings = [
+      for (final user in config.users)
+        MigrationMapping(
+          source: user.takeout,
+          dest: user.home,
+          user: user.name ?? p.basename(user.home),
+          owner: user.owner,
+        ),
+    ];
+    final filter = command['user'] as String?;
+    if (filter != null) {
+      mappings = mappings.where((mapping) => mapping.user == filter).toList();
+      if (mappings.isEmpty) {
+        throw FormatException('No hay una cuenta llamada "$filter"');
+      }
+    }
+  }
+
+  if (tz == null) {
+    logger.warn('No hay zona horaria configurada (tz en t2s.toml o --tz): '
+        'se usa la del sistema, que en el NAS puede ser UTC.');
+  }
+
+  logger.info('Migrate${apply ? '' : ' (dry-run)'} de ${mappings.length} '
+      'cuenta(s)');
+
+  final result = await migrate(
+    mappings: mappings,
+    folderTemplate: config.folderTemplate,
+    motionPolicy: config.motionPolicy,
+    onMissingDest: config.onMissingDest,
+    fallbackDest: config.fallbackDest,
+    sharedRoot: config.sharedRoot,
+    sharedAlbums: config.sharedAlbums,
+    tz: tz,
+    apply: apply,
+    normalize: normalize,
+    concurrency: concurrency,
+    logger: logger,
+  );
+
+  for (final mapping in result.mappings) {
+    logger.info('');
+    final destShown = mapping.resolvedDest ?? mapping.mapping.dest;
+    logger.info(
+        '[${mapping.mapping.user}] ${mapping.mapping.source} → $destShown');
+    for (final warning in mapping.warnings) {
+      logger.warn(warning);
+    }
+    final stats = mapping.stats;
+    if (stats == null) {
+      logger.info('  (cuenta salteada)');
+      continue;
+    }
+    logger.info('  Importar: ${stats.imported} · Ya existen: '
+        '${stats.skippedExisting} · Duplicadas: ${stats.skippedDuplicate} · '
+        'Motion suelto: ${stats.motionSkipped} · Errores: ${stats.errors}');
+    if (!apply) {
+      for (final sample in stats.samples) {
+        logger.info('  $sample');
+      }
+    }
+  }
+
+  logger
+    ..info('')
+    ..info('Total: ${result.imported} importar · '
+        '${result.skippedExisting} ya existen · '
+        '${result.skippedDuplicate} duplicadas · '
+        '${result.motionSkipped} motion sueltos · '
+        '${result.errors} errores · ${humanBytes(result.bytesCopied)}')
+    ..info(
+        'Tiempo: ${(result.elapsed.inMilliseconds / 1000).toStringAsFixed(2)} s');
+
+  if (!apply) {
+    logger.info('Dry-run: no se escribió nada. Usá --apply para importar.');
+  }
+
+  final reportPath = command['report'] as String?;
+  if (reportPath != null) {
+    writeMigrateReportJson(result, reportPath);
+    logger.info('Reporte JSON: $reportPath');
+  }
+
+  if (result.errorMessages.isNotEmpty) {
+    logger.error('Errores:');
+    for (final error in result.errorMessages.take(50)) {
+      logger.error('  $error');
+    }
+    if (result.errorMessages.length > 50) {
+      logger.error('  … y ${result.errorMessages.length - 50} más');
+    }
+    return 2;
+  }
+  return 0;
+}
+
 ArgParser _buildParser() {
   final parser = ArgParser()..addFlag('help', abbr: 'h', negatable: false);
   _addGlobalOptions(parser);
@@ -242,6 +369,23 @@ ArgParser _buildParser() {
         help: 'Zona horaria IANA (default: tz del config o del sistema)')
     ..addOption('concurrency',
         defaultsTo: '4', help: 'Procesos exiftool en paralelo');
+
+  parser.addCommand('migrate', _commandParser())
+    ..addOption('source',
+        abbr: 's', help: 'Staging de una cuenta (junto con --dest)')
+    ..addOption('dest',
+        abbr: 'd', help: 'Destino personal (junto con --source)')
+    ..addFlag('apply',
+        negatable: false, help: 'Importar de verdad (default: dry-run)')
+    ..addFlag('normalize',
+        defaultsTo: true,
+        negatable: true,
+        help: 'Normalizar la copia en el destino (--no-normalize para omitir)')
+    ..addOption('tz', help: 'Zona horaria IANA (default: tz del config)')
+    ..addOption('concurrency', defaultsTo: '4', help: 'Copias en paralelo')
+    ..addOption('user',
+        help: 'Procesar solo esta cuenta de [[users]] (name o carpeta home)')
+    ..addOption('report', help: 'Escribir el resumen de la migración en JSON');
 
   return parser;
 }
@@ -276,6 +420,7 @@ Comandos:
   ingest    Descomprime los takeout-*.zip a una carpeta de staging (reanudable)
   scan      Inventaría un Takeout descomprimido: fechas, motion, duplicados
   normalize Escribe EXIF/QuickTime/GPS a partir de los sidecars (dry-run por defecto)
+  migrate   Copia al destino con deduplicación, routing de álbumes y manifiesto
   version   Muestra la versión
 
 Opciones de ingest:
@@ -292,6 +437,16 @@ Opciones de normalize:
       --apply           Escribir los metadatos (default: dry-run)
       --tz <iana>       Zona horaria (default: tz del config o del sistema)
       --concurrency N   Procesos exiftool en paralelo (default: 4)
+
+Opciones de migrate:
+  -s, --source <ruta>   Staging de una cuenta (junto con --dest)
+  -d, --dest <ruta>     Destino personal (junto con --source)
+      --apply           Importar de verdad (default: dry-run)
+      --no-normalize    No escribir EXIF/QuickTime en la copia del destino
+      --tz <iana>       Zona horaria (default: tz del config)
+      --concurrency N   Copias en paralelo (default: 4)
+      --user <nombre>   Solo esta cuenta de [[users]]
+      --report <ruta>   Resumen de la migración en JSON
 
 Opciones globales (antes o después del comando):
   -c, --config <ruta>   Archivo de configuración TOML (default: ./t2s.toml)

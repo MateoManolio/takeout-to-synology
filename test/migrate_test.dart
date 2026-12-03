@@ -1,0 +1,364 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+import 'package:takeout_to_synology/src/migrate/migrate.dart';
+import 'package:test/test.dart';
+
+final bool _exiftoolAvailable = _detectExiftool();
+
+bool _detectExiftool() {
+  try {
+    return Process.runSync('exiftool', ['-ver']).exitCode == 0;
+  } catch (_) {
+    return false;
+  }
+}
+
+void main() {
+  late Directory temp;
+  late Directory staging;
+  late Directory dest;
+
+  setUp(() {
+    temp = Directory.systemTemp.createTempSync('t2s-migrate-');
+    staging = Directory(p.join(temp.path, 'staging'))..createSync();
+    _copyTree(Directory('fixtures-synth/takeout-en'), staging);
+    File(p.join(staging.path, 'Takeout', 'Google Photos', 'Photos from 2019',
+            'IMG_1234.jpg'))
+        .setLastModifiedSync(DateTime(2018, 3, 10, 12));
+    dest = Directory(p.join(temp.path, 'dest'));
+  });
+
+  tearDown(() {
+    temp.deleteSync(recursive: true);
+  });
+
+  Future<MigrateResult> run({
+    required String source,
+    required String dest,
+    bool apply = false,
+    bool normalize = false,
+    String? sharedRoot,
+    List<String> sharedAlbums = const [],
+    String onMissingDest = 'warn',
+    String? fallbackDest,
+    List<MigrationMapping>? mappings,
+  }) {
+    return migrate(
+      mappings: mappings ??
+          [MigrationMapping(source: source, dest: dest, user: 'mateo')],
+      folderTemplate: '{yyyy}/{yyyy-MM}',
+      motionPolicy: 'detect',
+      onMissingDest: onMissingDest,
+      fallbackDest: fallbackDest,
+      sharedRoot: sharedRoot,
+      sharedAlbums: sharedAlbums,
+      tz: 'America/Argentina/Buenos_Aires',
+      apply: apply,
+      normalize: normalize,
+    );
+  }
+
+  test('dry-run no escribe nada y cuenta el plan', () async {
+    final result = await run(source: staging.path, dest: dest.path);
+
+    expect(result.mappings.single.stats!.imported, 6);
+    expect(result.mappings.single.stats!.motionSkipped, 1);
+    expect(result.mappings.single.stats!.skippedDuplicate, 0);
+    expect(result.imported, 6);
+    expect(Directory(dest.path).existsSync(), isFalse);
+  });
+
+  test('importa una sola copia por hash y arma el manifiesto', () async {
+    final result =
+        await run(source: staging.path, dest: dest.path, apply: true);
+
+    expect(result.imported, 6);
+    expect(result.motionSkipped, 1);
+    expect(result.errors, 0);
+
+    final files = _files(dest);
+    expect(files, hasLength(6));
+
+    // El duplicado año+álbum quedó una sola vez.
+    expect(
+      files
+          .where((file) => p.basename(file.path).startsWith('IMG_20190714'))
+          .length,
+      1,
+    );
+    // La variante con mismo nombre y distinto contenido se renombra.
+    expect(
+      files
+          .where((file) => p.basename(file.path) == 'IMG_20190715_101500~1.jpg')
+          .length,
+      1,
+    );
+    // Layout por año/mes.
+    expect(
+      files.any((file) =>
+          p.relative(file.path, from: dest.path) ==
+          '2019/2019-07/IMG_20190714_182203.jpg'),
+      isTrue,
+    );
+
+    final entries = _manifest(dest);
+    expect(entries, hasLength(7));
+    expect(entries.where((entry) => entry['action'] == 'imported').length, 6);
+    expect(
+      entries
+          .where((entry) => entry['action'] == 'skipped-motion-duplicate')
+          .length,
+      1,
+    );
+
+    final duplicated = entries.firstWhere((entry) => (entry['src'] as String)
+        .endsWith('Photos from 2019/IMG_20190714_182203.jpg'));
+    expect(duplicated['albums'], ['Vacaciones 2019']);
+    expect((duplicated['occurrences'] as List).length, 2);
+  });
+
+  test('el mtime del destino refleja la fecha de captura', () async {
+    await run(source: staging.path, dest: dest.path, apply: true);
+
+    final file =
+        File(p.join(dest.path, '2019', '2019-07', 'IMG_20190715_101500.jpg'));
+    expect(file.statSync().modified.toUtc(), DateTime.utc(2019, 7, 20, 8));
+  });
+
+  test('la segunda corrida es idempotente y no infla el manifiesto', () async {
+    await run(source: staging.path, dest: dest.path, apply: true);
+    final manifest = File(p.join(dest.path, '.t2s', 'manifest.jsonl'));
+    final before = manifest.readAsLinesSync().length;
+
+    final second =
+        await run(source: staging.path, dest: dest.path, apply: true);
+
+    expect(second.imported, 0);
+    expect(second.skippedExisting, 6);
+    expect(manifest.readAsLinesSync().length, before);
+  });
+
+  test('reanuda si se borra el manifiesto', () async {
+    await run(source: staging.path, dest: dest.path, apply: true);
+    File(p.join(dest.path, '.t2s', 'manifest.jsonl')).deleteSync();
+
+    final second =
+        await run(source: staging.path, dest: dest.path, apply: true);
+
+    expect(second.imported, 0);
+    expect(second.skippedExisting, 6);
+    expect(_files(dest), hasLength(6));
+    expect(_manifest(dest), isNotEmpty);
+  });
+
+  test('no pisa archivos existentes con el mismo nombre', () async {
+    final existing =
+        File(p.join(dest.path, '2019', '2019-07', 'IMG_20190714_182203.jpg'));
+    existing.parent.createSync(recursive: true);
+    existing.writeAsBytesSync(utf8.encode('otro contenido'));
+
+    final result =
+        await run(source: staging.path, dest: dest.path, apply: true);
+
+    expect(result.imported, 6);
+    final files = _files(dest);
+    expect(
+      files.any((file) => p.basename(file.path) == 'IMG_20190714_182203.jpg'),
+      isTrue,
+    );
+    expect(
+      files.any((file) => p.basename(file.path) == 'IMG_20190714_182203~1.jpg'),
+      isTrue,
+    );
+  });
+
+  test('enruta los álbumes compartidos a shared_root', () async {
+    final shared = Directory(p.join(temp.path, 'shared'));
+
+    await run(
+      source: staging.path,
+      dest: dest.path,
+      apply: true,
+      sharedRoot: shared.path,
+      sharedAlbums: ['Vacaciones*'],
+    );
+
+    final sharedNames = _files(shared).map((file) => p.basename(file.path));
+    final personalNames = _files(dest).map((file) => p.basename(file.path));
+
+    expect(sharedNames.any((name) => name.startsWith('IMG_20190714')), isTrue);
+    expect(sharedNames.any((name) => name.startsWith('IMG_20200101')), isTrue);
+    expect(personalNames.any((name) => name.startsWith('MVIMG_')), isTrue);
+    expect(personalNames.any((name) => name == 'IMG_1234.jpg'), isTrue);
+  });
+
+  test('deduplica entre cuentas: la primera gana y la segunda lo registra',
+      () async {
+    final staging2 = Directory(p.join(temp.path, 'staging2'))..createSync();
+    _copyTree(Directory('fixtures-synth/takeout-en'), staging2);
+    final dest2 = Directory(p.join(temp.path, 'dest2'));
+
+    final result = await run(
+      source: staging.path,
+      dest: dest2.path,
+      apply: true,
+      mappings: [
+        MigrationMapping(source: staging.path, dest: dest.path, user: 'mateo'),
+        MigrationMapping(source: staging2.path, dest: dest2.path, user: 'ana'),
+      ],
+    );
+
+    final first = result.mappings[0].stats!;
+    final second = result.mappings[1].stats!;
+    expect(first.imported, 6);
+    expect(second.imported, 0);
+    expect(second.skippedDuplicate, 6);
+    expect(_files(dest2), isEmpty);
+
+    final entries = _manifest(dest2);
+    final duplicates =
+        entries.where((entry) => entry['action'] == 'skipped-duplicate');
+    expect(duplicates.length, 6);
+    expect(duplicates.first['duplicateOf'], isNotNull);
+  });
+
+  test('on_missing_dest=fail aborta si no puede crear el destino', () async {
+    final blocker = File(p.join(temp.path, 'blocker'))..writeAsStringSync('x');
+    final impossible = p.join(blocker.path, 'sub');
+
+    await expectLater(
+      run(
+        source: staging.path,
+        dest: impossible,
+        apply: true,
+        onMissingDest: 'fail',
+      ),
+      throwsA(isA<FileSystemException>()),
+    );
+  });
+
+  test('on_missing_dest=warn saltea la cuenta sin romper', () async {
+    final blocker = File(p.join(temp.path, 'blocker2'))..writeAsStringSync('x');
+    final impossible = p.join(blocker.path, 'sub');
+
+    final result = await run(
+      source: staging.path,
+      dest: impossible,
+      apply: true,
+      onMissingDest: 'warn',
+    );
+
+    expect(result.mappings.single.skipped, isTrue);
+    expect(result.mappings.single.warnings, isNotEmpty);
+  });
+
+  test('on_missing_dest=fallback usa fallback_dest', () async {
+    final blocker = File(p.join(temp.path, 'blocker3'))..writeAsStringSync('x');
+    final impossible = p.join(blocker.path, 'sub');
+    final fallback = Directory(p.join(temp.path, 'fallback'));
+
+    final result = await run(
+      source: staging.path,
+      dest: impossible,
+      apply: true,
+      onMissingDest: 'fallback',
+      fallbackDest: fallback.path,
+    );
+
+    expect(result.mappings.single.skipped, isFalse);
+    expect(result.mappings.single.resolvedDest, fallback.path);
+    expect(_files(fallback), hasLength(6));
+  });
+
+  group(
+    'normalize de la copia en el destino',
+    skip: _exiftoolAvailable ? false : 'exiftool no disponible',
+    () {
+      test('escribe EXIF/GPS con la hora local del tz', () async {
+        await run(
+          source: staging.path,
+          dest: dest.path,
+          apply: true,
+          normalize: true,
+        );
+
+        final dated = File(
+            p.join(dest.path, '2019', '2019-07', 'IMG_20190715_101500.jpg'));
+        final tags =
+            _exiftoolJson(dated, ['DateTimeOriginal', 'OffsetTimeOriginal']);
+        // 2019-07-20T08:00Z en Buenos Aires (UTC-3) = 05:00 local.
+        expect(tags['DateTimeOriginal'], '2019:07:20 05:00:00');
+        expect(tags['OffsetTimeOriginal'], '-03:00');
+
+        final withGps = File(
+            p.join(dest.path, '2019', '2019-12', 'IMG_20200101_000000.jpg'));
+        final gps =
+            _exiftoolJson(withGps, ['GPSLatitudeRef', 'GPSLongitudeRef']);
+        expect(gps['GPSLatitudeRef'], 'South');
+        expect(gps['GPSLongitudeRef'], 'West');
+      });
+
+      test('es idempotente aunque normalize cambie el hash de la copia',
+          () async {
+        await run(
+          source: staging.path,
+          dest: dest.path,
+          apply: true,
+          normalize: true,
+        );
+        final filesBefore = _files(dest).length;
+
+        final second = await run(
+          source: staging.path,
+          dest: dest.path,
+          apply: true,
+          normalize: true,
+        );
+
+        expect(second.imported, 0);
+        expect(second.skippedExisting, 6);
+        expect(second.errors, 0);
+        expect(_files(dest).length, filesBefore);
+      });
+    },
+  );
+}
+
+void _copyTree(Directory source, Directory target) {
+  for (final file in source.listSync(recursive: true).whereType<File>()) {
+    final relative = p.relative(file.path, from: source.path);
+    final copy = File(p.join(target.path, relative));
+    copy.parent.createSync(recursive: true);
+    copy.writeAsBytesSync(file.readAsBytesSync());
+  }
+}
+
+List<File> _files(Directory root) {
+  if (!root.existsSync()) return [];
+  return [
+    for (final file in root.listSync(recursive: true).whereType<File>())
+      if (!p.split(file.path).contains('.t2s')) file,
+  ];
+}
+
+List<Map<String, dynamic>> _manifest(Directory dest) {
+  final file = File(p.join(dest.path, '.t2s', 'manifest.jsonl'));
+  if (!file.existsSync()) return [];
+  return [
+    for (final line in file.readAsLinesSync())
+      if (line.trim().isNotEmpty) jsonDecode(line) as Map<String, dynamic>,
+  ];
+}
+
+Map<String, dynamic> _exiftoolJson(File file, List<String> tags) {
+  final result = Process.runSync('exiftool', [
+    '-j',
+    for (final tag in tags) '-$tag',
+    file.path,
+  ]);
+  expect(result.exitCode, 0, reason: '${result.stderr}');
+  final decoded = jsonDecode('${result.stdout}') as List<dynamic>;
+  return decoded.single as Map<String, dynamic>;
+}
