@@ -11,7 +11,7 @@ Nació de una migración real de una familia de 6 personas (≈1,5 TB) a un Xpen
 
 ## Estado
 
-- **Fase:** investigación + prototipo. No hay código de producto todavía.
+- **Fase:** M1 del plan: CLI Dart con `ingest` (zips reanudables) y `scan` (inventario). Roadmap en `docs/PLAN.md`.
 - **Validado a mano:**
   - Takeout → `gpth` v3 (Dart) funciona, pero **rompe con carpetas en español** (`Google Fotos`, `Fotos del 2022`).
   - `gpth --albums duplicate-copy` genera copias reales en álbumes (el modo por defecto `shortcut` crea symlinks que se rompen fuera del contenedor).
@@ -26,8 +26,9 @@ Nació de una migración real de una familia de 6 personas (≈1,5 TB) a un Xpen
 | Herramienta | Versión / nota |
 |---|---|
 | macOS (Apple Silicon) | máquina de desarrollo |
-| Python | 3.14 en `.venv` del repo |
-| `exiftool` | 13.55 (Homebrew) — **requerido** por MotionPhoto2 |
+| Dart | 3.12+ (`dart`) — stack del producto |
+| Python | 3.14 en `.venv` — solo experimentos con MotionPhoto2 |
+| `exiftool` | 13.55 (Homebrew) — requerido por MotionPhoto2 y por las etapas que escriben EXIF |
 | `ffmpeg` | Homebrew |
 | MotionPhoto2 | vendorizado en `tools/MotionPhoto2` (MIT, Petr Vyskočil) |
 
@@ -35,12 +36,23 @@ Setup reproducible:
 
 ```bash
 cd ~/Proyectos/takeout-to-synology
+dart pub get
+dart test
+
+# Solo para experimentos con MotionPhoto2 vendorizado:
 python3 -m venv .venv
 .venv/bin/pip install -r tools/MotionPhoto2/requirements.txt
 brew install exiftool ffmpeg
 ```
 
 Prueba rápida de que el entorno está sano:
+
+```bash
+dart run bin/t2s.dart --help
+dart test
+```
+
+Y para el mux de un fixture real:
 
 ```bash
 .venv/bin/python tools/MotionPhoto2/motionphoto2.py \
@@ -58,6 +70,10 @@ Debe mostrar `MotionPhoto: 1` y `MotionPhotoVersion`.
 takeout-to-synology/
 ├── AGENTS.md              # este archivo
 ├── README.md              # vista general
+├── bin/t2s.dart           # entrypoint del CLI
+├── lib/src/               # producto: cli, config, ingest, scan, takeout, motion, report
+├── test/                  # suite sobre fixtures sintéticos
+├── tool/gen_fixtures.dart # generador de fixtures sintéticos
 ├── docs/
 │   ├── PLAN.md            # plan de implementación: decisiones + roadmap
 │   ├── SPEC.md            # especificación funcional y CLI
@@ -65,8 +81,10 @@ takeout-to-synology/
 ├── fixtures/
 │   ├── README.md
 │   └── 2025-motion-samples/   # 4 pares JPG+MP4+JSON reales (no se commitean)
+├── fixtures-synth/        # fixtures sintéticos commiteados (tests y CI)
+├── examples/t2s.example.toml
 └── tools/
-    └── MotionPhoto2/      # vendor, MIT
+    └── MotionPhoto2/      # vendor, MIT (referencia para la etapa mux)
 ```
 
 ## Dominio: lo que hay que saber
@@ -98,7 +116,7 @@ takeout-to-synology/
 4. **La API no oficial de Synology es opcional.** Si falla, el flujo debe seguir con carpetas y avisar.
 5. **Nada de symlinks en la salida.** El modo `shortcut` de gpth no es portable; usar copias o hardlinks del mismo filesystem.
 6. **Idioma:** documentación y mensajes al usuario en **español**; identificadores, código y nombres de archivo en **inglés**.
-7. **Tests con fixtures reales**, no con imágenes inventadas. Los fixtures no se commitean.
+7. **Tests con fixtures sintéticos commiteados** (`fixtures-synth/`, generados con `tool/gen_fixtures.dart`). Los fixtures reales (`fixtures/`) son para validación manual y no se commitean.
 8. **Commits en gitmoji, por funcionalidad.** El repo se publica como open source en GitHub: al terminar cada funcionalidad o avance autosuficiente se commitea — más commits chicos > un mega-commit. Formato: emoji gitmoji + mensaje corto en inglés, ej. `:tada: first commit`, `:sparkles: add scan command`, `:bug: fix sidecar match with (1) suffix`. Tabla completa en `docs/PLAN.md` §8.
 
 ## Trampas conocidas (ya nos pasaron)

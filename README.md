@@ -1,58 +1,86 @@
 # takeout-to-synology
 
-Migración **verificable** de Google Photos a Synology Photos: normaliza el Takeout, resuelve motion photos, deduplica por contenido, importa al NAS y reporta exactamente qué se movió.
+Migración **verificable** de Google Photos (Google Takeout) a Synology Photos:
+normaliza metadatos, resuelve motion photos, deduplica por contenido, importa al
+NAS y reporta exactamente qué se movió.
 
-> Estado: investigación + prototipo. Ver `docs/SPEC.md` y `AGENTS.md`.
+> Estado: **M1 en desarrollo** (ingest + scan funcionando). Roadmap completo en
+> [`docs/PLAN.md`](docs/PLAN.md). Contexto para agentes en [`AGENTS.md`](AGENTS.md).
 
 ## El problema
 
-`gpth` resuelve el 80% de la ingesta, pero deja tres huecos:
+`gpth` resuelve la mayor parte de la ingesta, pero deja tres huecos:
 
 1. **Idioma**: rompe con carpetas en español (`Google Fotos`, `Fotos del 2022`).
-2. **Motion photos**: el Takeout trae `JPG + MP4` separados y Synology los muestra como dos ítems.
-3. **Destino y verificación**: mover a Synology tiene trampas (subvolúmenes, permisos, álbumes que solo existen en la base de datos) y no hay forma de probar que no se perdió nada.
+2. **Motion photos**: el Takeout trae `JPG + MP4` separados; Synology los muestra
+   como dos ítems. Los JPG ya vienen con el video embebido: hay que **evitar el
+   duplicado**, no muxear (Experimento 0, positivo: Synology reconoce el motion).
+3. **Destino y verificación**: mover a Synology tiene trampas (subvolúmenes Btrfs,
+   permisos, álbumes que solo existen en la base) y no hay forma de probar que no
+   se perdió nada.
 
 ## Idea
-
-Un CLI (contenedor Docker) que hace el último kilómetro:
 
 ```
 Takeout (.zip o carpeta)
         │
         ▼
-[1] ingesta locale-agnóstica      → detecta años por los 4 dígitos finales
-[2] normalización de metadatos    → fechas/GPS desde JSON (gpth o port propio)
-[3] política de motion photos     → keep | mux (MotionPhoto2) | unmux
-[4] deduplicación por hash        → prioridad determinista (álbum > fecha)
-[5] import a Synology             → /photo/<user> o /home/Photos + chown
-[6] verificación y reporte        → manifiesto + conteos + faltantes
+[1] ingest     locale-agnóstico, reanudable (checkpoint por zip)
+[2] scan       fechas, motion, duplicados, álbumes, sidecars huérfanos
+[3] normalize  EXIF/GPS/QuickTime desde los .json (con tz configurable)
+[4] plan       routing personal (/home/Photos) vs espacio compartido
+[5] import     copia idempotente + manifiesto JSONL
+[6] albums     API de Synology Photos (post-indexación)
+[7] verify     manifiesto vs origen vs destino
 ```
 
 ## Quickstart (desarrollo)
 
-```bash
-python3 -m venv .venv
-.venv/bin/pip install -r tools/MotionPhoto2/requirements.txt
-brew install exiftool ffmpeg
-```
-
-Prueba del muxer con un fixture real:
+Requisitos: Dart 3.5+, `exiftool` y `ffmpeg` (Homebrew). Solo `ffmpeg` hace
+falta para regenerar los fixtures sintéticos.
 
 ```bash
-.venv/bin/python tools/MotionPhoto2/motionphoto2.py \
-  --input-image fixtures/2025-motion-samples/20250110_091824.jpg \
-  --input-video fixtures/2025-motion-samples/20250110_091824.MP4 \
-  --output-file /tmp/out.jpg
+dart pub get
+dart run bin/t2s.dart --help
+dart test
 ```
+
+Ejemplo de uso:
+
+```bash
+# 1. Descomprimir los takeout-*.zip a un staging (idempotente y reanudable)
+dart run bin/t2s.dart ingest --source ~/Downloads/takeout --staging ~/takeout-staging
+
+# 2. Inventario: fechas, motion photos, duplicados y sidecars huérfanos
+dart run bin/t2s.dart scan --source ~/takeout-staging --report scan.json
+```
+
+`scan` no escribe en el destino: es seguro correrlo las veces que haga falta.
 
 ## Estructura
 
-- `AGENTS.md` — contexto y reglas para agentes.
-- `docs/SPEC.md` — especificación funcional, CLI y modelo de datos.
-- `docs/IMPROVEMENTS.md` — issues de upstream mapeados a features.
-- `fixtures/` — muestras reales (no versionadas).
-- `tools/MotionPhoto2` — vendor MIT.
+```
+takeout-to-synology/
+├── bin/t2s.dart            # entrypoint del CLI
+├── lib/src/                # cli, config, ingest, scan, takeout, motion, report
+├── test/                   # suite sobre fixtures sintéticos
+├── fixtures-synth/         # fixtures commiteados (los reales no se versionan)
+├── docs/PLAN.md            # decisiones y roadmap
+├── docs/SPEC.md            # especificación funcional
+└── tools/MotionPhoto2/     # referencia MIT para la etapa mux
+```
+
+## Roadmap
+
+- **M1** (en curso): `ingest` + `scan`.
+- **M2**: `normalize` (EXIF/GPS/video desde sidecars, parsers de nombre).
+- **M3**: deduplicación global + `import` con manifiesto y resume.
+- **M4**: política de motion photos (`detect`/`keep`/`mux`).
+- **M5**: cliente `SYNO.Foto.*` y `t2s albums`.
+- **M6**: `verify`, reportes, Docker y releases.
 
 ## Licencia
 
-Pendiente de definir. El vendor `tools/MotionPhoto2` es MIT (© Petr Vyskočil).
+MIT. Atribuciones: [gpth](https://github.com/TheLastGimbus/GooglePhotosTakeoutHelper)
+(Apache-2.0) por los algoritmos de parsing portados y
+[MotionPhoto2](https://github.com/PetrVys/MotionPhoto2) (MIT) por la lógica de mux.

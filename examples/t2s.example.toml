@@ -1,0 +1,31 @@
+# Ejemplo de configuración de t2s.
+# Copialo como `t2s.toml` (está en .gitignore) y ajustá las rutas.
+# Prioridad: flags del CLI > variables T2S_* > este archivo > defaults.
+
+# Zona horaria para convertir el epoch UTC de los sidecars a hora local.
+tz = "America/Argentina/Buenos_Aires"
+
+# Layout de carpetas en el destino: "{yyyy}/{yyyy-MM}", "{yyyy}", "flat", "album".
+folder_template = "{yyyy}/{yyyy-MM}"
+
+# detect: el JPG ya trae el video embebido, se archiva/purga el .MP4 suelto.
+# keep:   se importan imagen y video por separado.
+# mux:    se muxea el par (MotionPhoto2) cuando el video no está embebido.
+motion_policy = "detect"
+
+# destino de los videos sueltos de motion photos: archive | purge | keep
+duplicate_videos = "archive"
+
+# Qué hacer si falta el destino (/home/Photos): warn | fail | fallback
+on_missing_dest = "warn"
+
+# Espacio compartido de Synology Photos (opcional).
+# shared_root = "/volume1/photo/Familia"
+# shared_albums = ["Vacaciones en Bariloche", "Navidad*"]
+
+# Un bloque [[users]] por cuenta de Google. El orden define prioridad cuando
+# una misma foto (mismo hash) aparece en varias cuentas.
+# [[users]]
+# takeout = "/vol0/takeout/mateo"
+# home = "/volume1/homes/mateo/Photos"
+# owner = "mateo"

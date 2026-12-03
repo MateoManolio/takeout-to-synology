@@ -112,15 +112,15 @@ Manifiesto en **JSON Lines**, una línea por medio:
 
 ## 9. Requisitos no funcionales
 
-- Python 3.11+; imagen Docker `python:3.12-slim` + `exiftool` + `ffmpeg`.
+- Dart 3.5+; binario estático (`dart compile exe`) e imagen Docker con `exiftool` (subprocess) y `ffmpeg`.
 - Sin dependencias de root salvo `chown` (documentado).
-- Tests con `pytest` usando `fixtures/`.
+- Tests con `dart test` sobre fixtures sintéticos commiteados (`fixtures-synth/`); los reales son para validación local.
 - Logging estructurado (JSON opcional).
 - Sin telemetría.
 
 ## 10. Decisiones (ADR)
 
-**ADR-1 · Envolver gpth, no reimplementarlo.** gpth ya resuelve EXIF, fechas y álbumes; reescribirlo son meses. Se lo invoca como etapa y se parchea lo que falte (locales).
+**ADR-1 · Envolver gpth, no reimplementarlo. — REEMPLAZADO por ADR-6.** gpth ya resuelve EXIF, fechas y álbumes; reescribirlo son meses. Se lo invoca como etapa y se parchea lo que falte (locales).
 
 **ADR-2 · Distribución en Docker, no SPK.** Un paquete Synology exige toolchain y firma, y en Xpenology es frágil. Docker corre igual en cualquier NAS.
 
@@ -128,7 +128,9 @@ Manifiesto en **JSON Lines**, una línea por medio:
 
 **ADR-4 · Deduplicar por hash, nunca por nombre.** Ya se observaron archivos con el mismo nombre y distinto tamaño (original vs editado). Deduplicar por nombre borra fotos legítimas.
 
-**ADR-5 · No muxear Takeout: ya viene muxeado.** Los JPG de Google Photos tienen el video embebido (`MotionPhoto=1`); el `.MP4` suelto es una copia. El default `detect` archiva ese video en `.t2s/duplicate-videos/` (o lo borra con `--purge`) para no duplicar en la cronología. MotionPhoto2 queda para fuentes que sí traen los medios separados (iCloud, exports manuales, Samsung).
+**ADR-5 · No muxear Takeout: ya viene muxeado.** Los JPG de Google Photos tienen el video embebido (`MotionPhoto=1`); el `.MP4` suelto es una copia. El default `detect` archiva ese video en `.t2s/duplicate-videos/` (o lo borra con `--purge`) para no duplicar en la cronología. MotionPhoto2 queda para fuentes que sí traen los medios separados (iCloud, exports manuales, Samsung). Confirmado por el Experimento 0 (2026-12-03, positivo): Synology Photos reproduce el motion del JPG embebido.
+
+**ADR-6 · Pipeline propio en Dart.** gpth v3 es Dart y Apache-2.0, así que se portan sus algoritmos de parsing con atribución, pero la herramienta es propia para controlar configurabilidad, reanudación, multi-usuario y las features que gpth no cubre. Stack: Dart + `exiftool` vía subprocess. Licencia del proyecto: MIT. Ver `docs/PLAN.md` (D1–D2).
 
 ## 11. Riesgos
 
