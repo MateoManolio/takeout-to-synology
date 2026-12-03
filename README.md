@@ -1,165 +1,482 @@
 # takeout-to-synology
 
-Migración **verificable** de Google Photos (Google Takeout) a Synology Photos:
-normaliza metadatos, resuelve motion photos, deduplica por contenido, importa al
-NAS y reporta exactamente qué se movió.
+Move your **Google Photos** library to **Synology Photos** — safely, with the
+dates and albums intact, and with a receipt you can check afterwards.
 
-> Estado: **M1 en desarrollo** (ingest + scan funcionando). Roadmap completo en
-> [`docs/PLAN.md`](docs/PLAN.md). Contexto para agentes en [`AGENTS.md`](AGENTS.md).
+This is a command-line tool. You copy and paste a few commands; you don't need
+to know how to program.
 
-## El problema
+It was built for a real family library (6 Google accounts, ~1.5 TB, one
+Synology NAS), but it works the same for a single account.
 
-`gpth` resuelve la mayor parte de la ingesta, pero deja tres huecos:
+---
 
-1. **Idioma**: rompe con carpetas en español (`Google Fotos`, `Fotos del 2022`).
-2. **Motion photos**: el Takeout trae `JPG + MP4` separados; Synology los muestra
-   como dos ítems. Los JPG ya vienen con el video embebido: hay que **evitar el
-   duplicado**, no muxear (Experimento 0, positivo: Synology reconoce el motion).
-3. **Destino y verificación**: mover a Synology tiene trampas (subvolúmenes Btrfs,
-   permisos, álbumes que solo existen en la base) y no hay forma de probar que no
-   se perdió nada.
+## Why this tool exists
 
-## Idea
+When you download your photos from Google (that export is called **Google
+Takeout**), you get a pile of `.zip` files with folders, small `.json` files,
+and photos split into "live photo" pieces. Getting that into Synology Photos
+cleanly is harder than it looks:
 
-```
-Takeout (.zip o carpeta)
-        │
-        ▼
-[1] ingest     locale-agnóstico, reanudable (checkpoint por zip)
-[2] scan       fechas, motion, duplicados, álbumes, sidecars huérfanos
-[3] normalize  EXIF/GPS/QuickTime desde los .json (con tz configurable)
-[4] plan       routing personal (/home/Photos) vs espacio compartido
-[5] import     copia idempotente + manifiesto JSONL
-[6] albums     API de Synology Photos (post-indexación)
-[7] verify     manifiesto vs origen vs destino
-```
+- Google names folders differently depending on your account language
+  (`Google Photos` vs `Google Fotos`), and many tools only understand English.
+- Live photos come as a photo **plus** a separate video. If you import both,
+  Synology shows a duplicate video.
+- There is usually no way to prove that nothing was lost.
 
-## Quickstart (desarrollo)
+`t2s` (short for *takeout-to-synology*) fixes those three things.
 
-Requisitos: Dart 3.5+, `exiftool` y `ffmpeg` (Homebrew). Solo `ffmpeg` hace
-falta para regenerar los fixtures sintéticos.
+## What it does
 
-```bash
-dart pub get
-dart run bin/t2s.dart --help
-dart test
-```
+1. **Unpacks** your Takeout `.zip` files into one working folder. If it is
+   interrupted, running it again continues where it stopped.
+2. **Inspects** the files and shows a report: how many photos and videos, which
+   dates it could recover, which live photos already contain their video, which
+   files are duplicates, and which `.json` metadata files have no matching
+   photo.
+3. **Fixes dates and locations** by writing them into the destination copies
+   (photo metadata and video metadata), using your timezone.
+4. **Copies one clean copy** of each item into the right place in Synology,
+   organized by year/month, without duplicates.
+5. **Creates Synology albums** from your Google albums (optional; needs your
+   NAS login).
+6. **Verifies** that every file in its receipt exists in Synology and, if you
+   want, that its content is byte-identical.
+7. **Never deletes your original `.zip` files.**
 
-Ejemplo de uso:
+## Scope and limitations
 
-```bash
-# 1. Descomprimir los takeout-*.zip a un staging (idempotente y reanudable)
-dart run bin/t2s.dart ingest --source ~/Downloads/takeout --staging ~/takeout-staging
+### Good to know before you start
 
-# 2. Inventario: fechas, motion photos, duplicados y sidecars huérfanos
-dart run bin/t2s.dart scan --source ~/takeout-staging --report scan.json
+- **This is a migration tool, not a sync tool.** It moves the library you
+  exported once. It does not keep Google and Synology in sync.
+- **Albums use Synology's unofficial web API.** A future DSM version could
+  change it. `t2s albums --check` tells you in seconds if something is off. If
+  the album step fails, your files are still safe — only albums are affected.
+- **Synology must finish indexing before albums can be filled.** If a photo is
+  not indexed yet, the tool reports it as "not indexed" and you can retry with
+  `--wait 300`.
+- **Each personal Synology space needs its own DSM login.** An administrator
+  cannot add photos to another person's *personal* albums (Synology limitation).
+- **Merging a missing video into a photo is not implemented yet** (the `mux`
+  option). Pairs without an embedded video are imported as separate photo +
+  video.
+- **Writing photo metadata needs `exiftool`.** It is included in the Docker
+  image. On your computer, install it with `brew install exiftool` (macOS) or
+  `sudo apt install libimage-exiftool-perl` (Linux/Ubuntu). Without it, use
+  `migrate --no-normalize` (dates are still used for folder names and file
+  dates, but not written inside the photo).
+- **HEIC and RAW files are copied as they are.** Whether Synology can display
+  them depends on your DSM version.
+- **No web interface.** It is a command-line tool only.
+- **Large libraries take hours.** Hashing and copying ~1.5 TB takes time.
+  That's normal. You can stop it and run it again; it will not duplicate.
+- **Only the two Synology Photos roots are visible to the app:**
+  `/home/<user>/Photos` (personal) and `/photo` (shared). Point `home` and
+  `shared_root` there.
+- **Self-signed certificates**: for a home NAS, set `verify_tls = false` in
+  the config.
+- **A photo that ended up in another family member's personal space cannot be
+  added to your personal albums** (Synology keeps personal spaces separate).
+  The tool reports a warning and continues.
+- **Prebuilt binaries**: Linux x64, macOS Apple Silicon, Windows x64. On an
+  Intel Mac or ARM NAS, use Docker or build from source.
 
-# 3. Migrar a Synology (dry-run; --apply para copiar de verdad)
-dart run bin/t2s.dart migrate --source ~/takeout-staging \
-  --dest /volume1/homes/mateo/Photos --tz America/Argentina/Buenos_Aires
-dart run bin/t2s.dart migrate --source ~/takeout-staging \
-  --dest /volume1/homes/mateo/Photos --tz America/Argentina/Buenos_Aires --apply
+## Before you start
 
-# 4. Verificar que no se perdió nada (destino vs manifiesto y origen)
-dart run bin/t2s.dart verify --dest /volume1/homes/mateo/Photos \
-  --source ~/takeout-staging --deep --report verify.json
-```
+- [ ] Your Google Takeout `.zip` files (see Step 1).
+- [ ] A Synology NAS with **Synology Photos** enabled (DSM 7.x).
+- [ ] Enough disk space: the unpacked working copy (~same size as the Takeout)
+      **plus** the final copy inside Synology.
+- [ ] `exiftool` (or the Docker image, which includes it).
+- [ ] Your timezone name, for example `America/Argentina/Buenos_Aires` or
+      `Europe/Madrid`. This keeps times from shifting by a few hours.
+- [ ] For the album step only: a DSM user with access to Synology Photos.
 
-Con `[[users]]` en `t2s.toml` se migran varias cuentas en una sola corrida,
-con deduplicación global: la primera cuenta gana y las demás quedan
-registradas como duplicadas en el manifiesto.
+> **Keep your original `.zip` files** until you are happy with the result.
+> `t2s` never touches them, but they are your only source of truth.
 
-`scan` no escribe en el destino y es seguro repetirlo. `migrate` es dry-run
-por defecto, deja un manifiesto JSONL en `<dest>/.t2s/manifest.jsonl` y es
-reanudable: si se corta, volver a correrlo no duplica ni re-copia. `verify`
-compara el destino con el manifiesto (existencia y tamaño; `--deep` además el
-hash) y, si le pasás `--source`, que todos los medios del staging hayan quedado
-registrados (importados, duplicados o motion salteados).
+## Install
 
-> Nota: `migrate` normaliza la copia canónica en el destino. Correr
-> `normalize` sobre el staging antes de migrar puede romper la deduplicación
-> (los duplicados de año/álbum dejarían de ser byte a byte idénticos); ese
-> comando queda para quien quiera normalizar un árbol en el lugar.
+### Option 1 — Download the ready-to-use program (easiest)
 
-### Álbumes en Synology Photos
+Open the **Releases** page of this repository and download the file for your
+system:
 
-Después de que Synology indexe los archivos, los álbumes se crean por la API
-(no como carpetas):
-
-```bash
-export T2S_SYNOLOGY_PASSWORD='...'      # usuario admin del espacio compartido
-export T2S_PASSWORD_MATEO='...'         # contraseña DSM de cada cuenta personal
-dart run bin/t2s.dart albums --check    # diagnóstico de login y endpoints
-dart run bin/t2s.dart albums --wait 300 # dry-run: qué se crearía/agregaría
-dart run bin/t2s.dart albums --apply --wait 300
-```
-
-Cada espacio personal se administra con su propio usuario DSM (ver
-`docs/SYNOLOGY-API.md` y el bloque `[[users]]`). Si un espacio falla, el resto
-continúa. Los archivos que todavía no aparecen indexados se reportan como
-"sin indexar" para reintentar.
-
-### Motion photos
-
-Los JPG del Takeout ya traen el video embebido. Con `motion_policy = "detect"`
-(default) se importa el JPG y el `.MP4` suelto se trata como duplicado:
-
-| `duplicate_videos` | Qué hace con el MP4 suelto |
+| System | File |
 |---|---|
-| `archive` (default) | lo mueve a `<staging>/.t2s/duplicate-videos/` |
-| `purge` | lo borra (el origen `.zip` nunca se toca) |
-| `keep` | lo deja en el staging |
+| Linux (most NAS, PCs) | `t2s-linux-x64` |
+| macOS (Apple Silicon: M1/M2/M3…) | `t2s-macos-arm64` |
+| Windows 64-bit | `t2s-windows-x64.exe` |
 
-`motion_policy = "keep"` importa imagen y video por separado. El mux real de
-pares sin video embebido (`mux`) todavía no está implementado: avisa y los
-importa como imagen + video.
+Then:
 
-## Estructura
+- **macOS / Linux:** open a terminal in the download folder and run:
+  ```bash
+  chmod +x t2s-macos-arm64        # or t2s-linux-x64
+  xattr -d com.apple.quarantine t2s-macos-arm64   # macOS only, if macOS blocks it
+  ./t2s-macos-arm64 --version
+  ```
+- **Windows:** double-click `t2s-windows-x64.exe` (or run it from PowerShell).
+  If Windows SmartScreen warns you, choose "More info → Run anyway".
 
-```
-takeout-to-synology/
-├── bin/t2s.dart            # entrypoint del CLI
-├── lib/src/                # cli, config, ingest, scan, takeout, motion, report
-├── test/                   # suite sobre fixtures sintéticos
-├── fixtures-synth/         # fixtures commiteados (los reales no se versionan)
-├── docs/PLAN.md            # decisiones y roadmap
-├── docs/SPEC.md            # especificación funcional
-└── tools/MotionPhoto2/     # referencia MIT para la etapa mux
-```
+### Option 2 — Docker (recommended when running on the NAS)
 
-## Roadmap
-
-- **M1** (hecho): `ingest` + `scan`.
-- **M2** (hecho): `normalize` (EXIF/GPS/QuickTime desde sidecars, `tz` configurable).
-- **M3** (hecho): deduplicación global, routing de álbumes compartidos, `import` con manifiesto y resume.
-- **M4** (hecho): políticas de motion photos (`detect`/`keep`) y manejo del video duplicado (`archive`/`purge`/`keep`).
-- **M5** (hecho): cliente `SYNO.Foto.*`, `t2s albums` con credenciales por espacio, `--check` y `--wait`.
-- **M6** (hecho): `verify`, reportes JSON, Dockerfile y workflow de releases.
-
-## Docker
-
-La imagen incluye el binario compilado y `exiftool` (no hace falta Dart en el
-NAS):
+The image includes the program **and** `exiftool`. From a copy of this
+repository:
 
 ```bash
+git clone <this-repository-url>
+cd takeout-to-synology
 docker build -t t2s .
-docker run --rm -v /volume1:/volume1 -v ~/takeout:/takeout t2s --help
-docker run --rm -e T2S_SYNOLOGY_PASSWORD=... \
-  -v /volume1:/volume1 -v ~/takeout:/takeout \
+docker run --rm t2s --version
+```
+
+### Option 3 — Build from source (developers)
+
+You need Dart 3.5+.
+
+```bash
+git clone <this-repository-url>
+cd takeout-to-synology
+dart pub get
+dart run bin/t2s.dart --version
+```
+
+## Quick start
+
+For the impatient, this is the whole trip:
+
+```bash
+t2s ingest    --source ~/Downloads/takeout --staging ~/takeout-work
+t2s scan      --source ~/takeout-work --report scan.json
+t2s migrate   --config t2s.toml            # rehearsal, changes nothing
+t2s migrate   --config t2s.toml --apply    # real copy
+t2s verify    --config t2s.toml --deep     # did everything arrive?
+```
+
+The rest of this page explains each step, what to expect, and how to go back
+safely.
+
+## Step by step
+
+### Step 1 — Export your photos from Google
+
+1. Go to [takeout.google.com](https://takeout.google.com/).
+2. Click **Deselect all**, then select **Google Photos** only.
+3. Create the export and download **all** the `.zip` files.
+4. Put every `.zip` in one folder, for example `~/Downloads/takeout`.
+   Don't rename them. Don't unzip them by hand — `t2s` can do it (and if you
+   already unzipped them, that works too; just skip Step 2 and point the next
+   steps at the folder that contains `Takeout/`).
+
+Google can take hours or days to prepare a large export. That's normal.
+
+### Step 2 — Unpack the `.zip` files (ingest)
+
+```bash
+t2s ingest --source ~/Downloads/takeout --staging ~/takeout-work
+```
+
+**What it does:** unpacks every `.zip` into the working folder (`staging`),
+merges parts of the same album that Google split across zips, and remembers
+which zips are already done.
+
+**What to expect:** a line per zip and a summary like
+`Entradas: 12345 extraídas, 0 ya existían, 0 renombradas, 0 errores`.
+
+**If it stops or you cancel it:** run the same command again. It continues
+where it stopped and does not repeat finished work. This is safe.
+
+### Step 3 — Look before you leap (scan)
+
+```bash
+t2s scan --source ~/takeout-work --report scan.json
+```
+
+**What it does:** reads everything and prints a friendly inventory. It **does
+not** write anything to Synology. You can run it as many times as you want.
+
+You will see, in plain numbers:
+
+- photos and videos found;
+- where each date came from (metadata file, file name, file date, or unknown);
+- years and how folders were classified (year folders vs albums);
+- live photo pairs and how many already have the video inside;
+- exact duplicates (same file repeated in a year folder and in albums);
+- "variants" (same file name, different content, e.g. original vs edited);
+- orphan `.json` files with no matching photo.
+
+**What to expect:** counts that match your library. If a large part has no
+date, or folders look wrong, stop and check before migrating.
+
+> Tip: the JSON report (`scan.json`) has the full list if you need to inspect
+> individual files. `scan` is also useful to estimate time and space.
+
+### Step 4 — Tell `t2s` where things go (configuration)
+
+Create a file called `t2s.toml` next to where you run the commands. Start from
+[`examples/t2s.example.toml`](examples/t2s.example.toml). The smallest useful
+version for one person is:
+
+```toml
+tz = "America/Argentina/Buenos_Aires"
+folder_template = "{yyyy}/{yyyy-MM}"
+
+[[users]]
+name = "mateo"
+takeout = "/Users/mateo/takeout-work"
+home = "/volume1/homes/mateo/Photos"
+```
+
+In plain words:
+
+- `tz`: the timezone where the photos were taken. Dates are written in this
+  timezone.
+- `folder_template`: how folders are created in Synology.
+  `{yyyy}/{yyyy-MM}` means `2019/2019-07`. You can also use `{yyyy}`, or
+  `flat` for no subfolders.
+- Each `[[users]]` block is one Google account:
+  - `takeout`: the working folder from Step 2 (or the folder where you
+    unzipped by hand).
+  - `home`: that person's personal Synology Photos folder.
+
+Optional extras (see the example file for comments):
+
+```toml
+motion_policy = "detect"       # skip the duplicate video of live photos
+duplicate_videos = "archive"   # move it to <staging>/.t2s/duplicate-videos/
+shared_root = "/volume1/photo"
+shared_albums = ["Vacaciones*", "Navidad"]
+```
+
+- **`shared_albums`**: album names (wildcards `*` and `?` allowed) whose photos
+  should go to the **shared** space (`/photo`) instead of a personal space.
+- **`duplicate_videos`**: what to do with the extra video file of a live photo.
+  `archive` keeps it in a side folder, `purge` deletes it, `keep` leaves it.
+  This only happens in the working folder, and only with `--apply`.
+
+### Step 5 — Rehearsal (dry run, changes nothing)
+
+```bash
+t2s migrate --config t2s.toml
+```
+
+**What it does:** plans the whole migration and prints it, without touching
+Synology. This is your chance to catch mistakes.
+
+For each account you'll see a line like:
+
+```
+[mateo] /Users/mateo/takeout-work → /volume1/homes/mateo/Photos
+  Importar: 1200 · Ya existen: 0 · Duplicadas: 0 · Motion suelto: 12 · Errores: 0
+```
+
+and a few sample destinations:
+
+```
+  Takeout/Google Photos/Photos from 2019/IMG_1234.jpg → /volume1/.../2019/2019-07/IMG_1234.jpg
+```
+
+**What to check:** the destination paths look right, the numbers make sense,
+and there are no errors. `Duplicadas` appears when the same photo is already
+in another family member's space (the first account in the config wins).
+
+### Step 6 — Copy for real (migrate)
+
+```bash
+t2s migrate --config t2s.toml --apply
+```
+
+**What it does:** copies each photo/video once, writes the correct dates (and
+GPS when available) into the **copies**, and records everything in a receipt
+(`manifest`) inside the destination.
+
+**Safety:**
+
+- It never deletes your Google Takeout zips.
+- It never modifies your original working folder (except the optional live
+  photo video cleanup described above).
+- If it is interrupted, run the same command again: already-copied files are
+  detected and skipped.
+
+**Time:** several hours for large libraries. Progress is printed along the
+way. You can also increase parallelism with `--concurrency 8` if your NAS and
+disks can handle it.
+
+> If you don't have `exiftool`, run `migrate --apply --no-normalize`. The copy
+> still happens; only the in-file dates are skipped.
+
+### Step 7 — Create albums in Synology (optional)
+
+Wait until Synology Photos has **indexed** the new files (you can see them in
+the app). Then:
+
+```bash
+export T2S_SYNOLOGY_PASSWORD='your-admin-password'   # shared space
+export T2S_PASSWORD_MATEO='mateo-password'           # one per personal account
+export T2S_SYNOLOGY_OTP='123456'                     # only if 2FA is on
+
+t2s albums --check          # login test, reads only
+t2s albums                  # dry run: what would be created/added
+t2s albums --apply --wait 300
+```
+
+**What it does:** creates the albums that exist in your Google export and adds
+the matching photos to them. Albums in Synology are not folders; they live in
+Synology's database, which is why the tool uses the API.
+
+- `--check` only logs in and reads. If something is wrong with credentials or
+  the DSM version, you'll see it here.
+- `--wait 300` waits up to 5 minutes for Synology to index photos that are not
+  visible yet.
+- If one account fails, the others continue.
+
+### Step 8 — Prove nothing was lost (verify)
+
+```bash
+t2s verify --config t2s.toml
+t2s verify --config t2s.toml --deep --report verify.json
+```
+
+**What it does:**
+
+- checks that every file in the receipt exists in Synology and has the
+  expected size;
+- with `--deep`, also compares a content fingerprint (SHA-256);
+- checks that every photo in the working folder was recorded as imported,
+  duplicated, or intentionally skipped (live photo video).
+
+**What to expect:** `Resultado: OK`. If something is missing, running
+`migrate` again re-imports what is missing.
+
+Exit codes: `0` = all good, `2` = something needs attention (read the summary),
+`1` = the command could not run (bad path, typo, etc.).
+
+### Step 9 — Final visual check
+
+Open Synology Photos and:
+
+- check the timeline: old and new photos in the right years;
+- open a live photo: it should play with sound (tap the live icon);
+- open a few albums: the right photos are in them;
+- check a photo with GPS: the map/location should be right.
+
+Keep the original `.zip` files for a few months. Disk space is cheap; peace of
+mind is cheaper.
+
+## Using it on the NAS with Docker
+
+Running on the NAS is usually faster than copying over SMB.
+
+```bash
+docker run --rm \
+  -v /volume1:/volume1 \
+  -v /volumeUSB1/takeout:/takeout \
+  -e T2S_SYNOLOGY_PASSWORD='...' \
   t2s migrate --config /volume1/t2s.toml --apply
 ```
 
-## Releases
+- Mount the folder that contains your working copy and the Synology photos
+  folders.
+- Pass DSM passwords through environment variables, never inside the config
+  file.
+- If you set `owner` in `[[users]]`, the container (running as root) will fix
+  file ownership after copying, so Synology sees the files as belonging to the
+  right user.
 
-```bash
-git tag v0.1.0 && git push --tags
+## Family setup (several accounts)
+
+Add one `[[users]]` block per Google account, **in priority order**:
+
+```toml
+[[users]]
+name = "mateo"
+takeout = "/volume1/takeout/mateo"
+home = "/volume1/homes/mateo/Photos"
+
+[[users]]
+name = "ana"
+takeout = "/volume1/takeout/ana"
+home = "/volume1/homes/ana/Photos"
 ```
 
-El workflow `.github/workflows/release.yml` compila binarios para Linux x64,
-macOS arm64 y Windows x64 y los adjunta al release.
+How duplicates are handled:
 
-## Licencia
+- The same photo often appears in several family accounts. `t2s` keeps **one**
+  copy: the first account that has it wins (config order).
+- The other accounts still record the photo in their receipt, so album
+  membership is not lost for the shared space.
+- Photos from `shared_albums` go to `shared_root` instead of a personal space.
 
-MIT. Atribuciones: [gpth](https://github.com/TheLastGimbus/GooglePhotosTakeoutHelper)
-(Apache-2.0) por los algoritmos de parsing portados y
-[MotionPhoto2](https://github.com/PetrVys/MotionPhoto2) (MIT) por la lógica de mux.
+For the album step, each person needs their DSM credentials:
+
+```toml
+[[users]]
+name = "mateo"
+takeout = "/volume1/takeout/mateo"
+home = "/volume1/homes/mateo/Photos"
+dsm_user = "mateo"
+dsm_password_env = "T2S_PASSWORD_MATEO"
+```
+
+## Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| `exiftool no está instalado` | Install `exiftool`, use Docker, or add `--no-normalize` to `migrate` |
+| `No se encontró una estructura de Google Photos` | Point `--source` at the folder that contains `Takeout/` (or the unzipped `Google Photos` folder) |
+| `No se pudo crear el destino` | Check the path and permissions; optionally set `on_missing_dest = "warn"` and `fallback_dest` |
+| `verify` reports missing files | Run `migrate` again; it re-imports only what is missing |
+| Albums say "not indexed" | Wait for Synology to index and retry with `--wait 300` |
+| `albums --check` returns `400` | Wrong username or password |
+| `albums --check` returns `403` | 2FA is on: export `T2S_SYNOLOGY_OTP` |
+| `albums --check` returns `105` | That DSM user has no access to Synology Photos |
+| Dates are off by a few hours | Fix `tz` in the config and migrate those files again |
+| Two videos for one live photo | Check `motion_policy` / `duplicate_videos`; the extra video should be skipped/archived |
+| Docker build fails on an ARM NAS | `dart:stable` supports ARM; build the image directly on the NAS |
+
+## Command reference
+
+| Command | What it does | Changes files? |
+|---|---|---|
+| `t2s ingest --source <zips> --staging <dir>` | Unpack Takeout zips (resumable) | Working folder |
+| `t2s scan --source <dir> [--report <json>]` | Inventory and report | No |
+| `t2s migrate --config <file> [--apply]` | Plan (`--apply` = copy) | Synology + working folder (motion cleanup) |
+| `t2s albums [--check] [--apply] [--wait N]` | Create/fill Synology albums | Synology albums (not files) |
+| `t2s verify --config <file> [--deep]` | Check receipt vs Synology vs source | No |
+| `t2s normalize --source <dir> [--apply]` | Write dates/GPS in place | Working folder |
+| `t2s version` | Show version | No |
+
+> `normalize` is for advanced use. Don't run it on the working folder before
+> `migrate`: changing files can break duplicate detection. `migrate` already
+> normalizes the copies it makes.
+
+## More documentation
+
+- [`docs/CHECKLIST.md`](docs/CHECKLIST.md) — detailed migration checklist
+  (Spanish).
+- [`docs/SYNOLOGY-API.md`](docs/SYNOLOGY-API.md) — the unofficial API endpoints
+  used by `albums` and how to validate them (Spanish).
+- [`docs/SPEC.md`](docs/SPEC.md) — functional specification (Spanish).
+- [`docs/PLAN.md`](docs/PLAN.md) — design decisions and roadmap (Spanish).
+- [`AGENTS.md`](AGENTS.md) — repository rules and context for contributors
+  (Spanish).
+
+## Project status
+
+The main migration flow is implemented and tested (142 automated tests, plus a
+real-data check of live photos). The Synology album API is unofficial: run
+`t2s albums --check` against your NAS before relying on it. The
+`mux` option (merging a missing video into its photo) is the main known gap.
+
+## License and credits
+
+MIT. See [LICENSE](LICENSE).
+
+This project would not exist without:
+
+- [gpth / GooglePhotosTakeoutHelper](https://github.com/TheLastGimbus/GooglePhotosTakeoutHelper)
+  (Apache-2.0) — parsing ideas for Takeout, dates and sidecars.
+- [MotionPhoto2](https://github.com/PetrVys/MotionPhoto2) (MIT) — reference for
+  live photo muxing (not used at runtime yet).

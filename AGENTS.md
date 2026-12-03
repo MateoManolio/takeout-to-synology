@@ -78,6 +78,7 @@ takeout-to-synology/
 │   ├── PLAN.md            # plan de implementación: decisiones + roadmap
 │   ├── SPEC.md            # especificación funcional y CLI
 │   ├── SYNOLOGY-API.md    # endpoints no oficiales que usa `albums`
+│   ├── CHECKLIST.md       # checklist operativo de una migración real
 │   └── IMPROVEMENTS.md    # issues de upstream mapeados a features
 ├── fixtures/
 │   ├── README.md
