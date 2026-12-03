@@ -1,0 +1,27 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# macOS
+.DS_Store
+._*
+
+# Datos personales: los fixtures no se versionan
+fixtures/*
+!fixtures/README.md
+
+# Salidas de trabajo
+/tmp/
+out/
+*.log
+report.json
+manifest.jsonl
+.t2s/
+
+# Config local
+t2s.toml
+.env
