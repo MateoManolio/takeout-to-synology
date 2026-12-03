@@ -1,0 +1,11 @@
+.dart_tool/
+.packages
+build/
+.git/
+.github/
+.venv/
+fixtures/
+fixtures-synth/
+tools/
+docs/
+*.md
