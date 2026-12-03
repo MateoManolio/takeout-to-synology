@@ -15,6 +15,7 @@ Future<void> main(List<String> args) async {
 
   final jpegA = baseJpeg;
   final jpegB = _insertSegment(baseJpeg, 0xFE, utf8.encode('variant-b'));
+  final jpegB2 = _insertSegment(baseJpeg, 0xFE, utf8.encode('variant-b2'));
   final jpegC = _insertSegment(baseJpeg, 0xFE, utf8.encode('ios-name'));
   final jpegD = _insertSegment(baseJpeg, 0xFE, utf8.encode('album-only'));
   final jpegE = _insertSegment(baseJpeg, 0xFE, utf8.encode('whatsapp'));
@@ -44,7 +45,7 @@ Future<void> main(List<String> args) async {
   _write('$enRoot/Photos from 2019/IMG_1234.jpg', jpegC);
 
   _write('$enRoot/Vacaciones 2019/IMG_20190714_182203.jpg', jpegA);
-  _write('$enRoot/Vacaciones 2019/IMG_20190715_101500.jpg', jpegB);
+  _write('$enRoot/Vacaciones 2019/IMG_20190715_101500.jpg', jpegB2);
   _write('$enRoot/Vacaciones 2019/IMG_20200101_000000.jpg', jpegD);
   _write(
     '$enRoot/Vacaciones 2019/IMG_20200101_000000.jpg.json',
@@ -155,10 +156,16 @@ Uint8List _makeMotionJpeg(Uint8List jpeg, Uint8List video) {
 /// MP4 sintético mínimo: caja `ftyp` + `mdat` con bytes distintos por [seed].
 Uint8List _fakeMp4({required int seed}) {
   final ftyp = <int>[
-    0x00, 0x00, 0x00, 0x18,
+    0x00,
+    0x00,
+    0x00,
+    0x18,
     ...'ftyp'.codeUnits,
     ...'isom'.codeUnits,
-    0x00, 0x00, 0x02, 0x00,
+    0x00,
+    0x00,
+    0x02,
+    0x00,
     ...'isomiso2'.codeUnits,
   ];
   final payload = List<int>.generate(64, (i) => (i + seed) & 0xFF);
