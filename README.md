@@ -74,6 +74,24 @@ reanudable: si se corta, volver a correrlo no duplica ni re-copia.
 > (los duplicados de año/álbum dejarían de ser byte a byte idénticos); ese
 > comando queda para quien quiera normalizar un árbol en el lugar.
 
+### Álbumes en Synology Photos
+
+Después de que Synology indexe los archivos, los álbumes se crean por la API
+(no como carpetas):
+
+```bash
+export T2S_SYNOLOGY_PASSWORD='...'      # usuario admin del espacio compartido
+export T2S_PASSWORD_MATEO='...'         # contraseña DSM de cada cuenta personal
+dart run bin/t2s.dart albums --check    # diagnóstico de login y endpoints
+dart run bin/t2s.dart albums --wait 300 # dry-run: qué se crearía/agregaría
+dart run bin/t2s.dart albums --apply --wait 300
+```
+
+Cada espacio personal se administra con su propio usuario DSM (ver
+`docs/SYNOLOGY-API.md` y el bloque `[[users]]`). Si un espacio falla, el resto
+continúa. Los archivos que todavía no aparecen indexados se reportan como
+"sin indexar" para reintentar.
+
 ### Motion photos
 
 Los JPG del Takeout ya traen el video embebido. Con `motion_policy = "detect"`
@@ -108,7 +126,7 @@ takeout-to-synology/
 - **M2** (hecho): `normalize` (EXIF/GPS/QuickTime desde sidecars, `tz` configurable).
 - **M3** (hecho): deduplicación global, routing de álbumes compartidos, `import` con manifiesto y resume.
 - **M4** (hecho): políticas de motion photos (`detect`/`keep`) y manejo del video duplicado (`archive`/`purge`/`keep`).
-- **M5**: cliente `SYNO.Foto.*` y `t2s albums`.
+- **M5** (hecho): cliente `SYNO.Foto.*`, `t2s albums` con credenciales por espacio, `--check` y `--wait`.
 - **M6**: `verify`, reportes, Docker y releases.
 
 ## Licencia

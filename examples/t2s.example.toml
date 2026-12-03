@@ -34,3 +34,13 @@ on_missing_dest = "warn"
 # takeout = "/vol0/takeout/mateo"
 # home = "/volume1/homes/mateo/Photos"
 # owner = "mateo"
+# dsm_user = "mateo"                      # usuario DSM del espacio personal
+# dsm_password_env = "T2S_PASSWORD_MATEO" # variable de entorno con su clave
+
+# Conexión a DSM para la etapa `albums`. El espacio compartido usa este usuario
+# y la clave de T2S_SYNOLOGY_PASSWORD. Las claves NO van en el TOML.
+# [synology]
+# url = "https://192.168.0.88:5001"
+# username = "admin"
+# session = "webui"
+# verify_tls = false   # true si el certificado es válido

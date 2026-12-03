@@ -56,10 +56,24 @@ t2s migrate --source ./takeout --dest /destino --apply \
 # Verificación posterior
 t2s verify --manifest /destino/.t2s/manifest.jsonl --source ./takeout
 
-# Crear álbumes en Synology (requiere credenciales)
-t2s albums --manifest /destino/.t2s/manifest.jsonl \
-           --url https://dsm.ejemplo.com --user admin
+# Crear álbumes en Synology (requiere `[synology]` en el config y las
+# variables de entorno; ver `docs/SYNOLOGY-API.md`)
+t2s albums --check
+t2s albums --wait 300
+t2s albums --apply --wait 300
 ```
+
+### Flags de `albums`
+
+| Flag | Default | Descripción |
+|---|---|---|
+| `--dest` | homes de `[[users]]` | Destino a procesar (repetible) |
+| `--shared-root` | config `shared_root` | Raíz del espacio compartido |
+| `--apply` / `--dry-run` | `dry-run` | Seguridad |
+| `--wait` | `0` | Segundos de espera para la indexación |
+| `--batch-size` | `100` | Fotos por llamada `add_item` |
+| `--check` | — | Solo login y lectura (diagnóstico de API) |
+| `--report` | — | Resumen JSON |
 
 ### Flags
 

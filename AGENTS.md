@@ -11,7 +11,7 @@ Nació de una migración real de una familia de 6 personas (≈1,5 TB) a un Xpen
 
 ## Estado
 
-- **Fase:** M1–M4 del plan: `ingest`, `scan`, `normalize`, `migrate` (dedupe global, routing, manifiesto y resume) y políticas de motion photos. Roadmap en `docs/PLAN.md`.
+- **Fase:** M1–M5 del plan: `ingest`, `scan`, `normalize`, `migrate` y `albums` (API de Synology Photos). Roadmap en `docs/PLAN.md`.
 - **Validado a mano:**
   - Takeout → `gpth` v3 (Dart) funciona, pero **rompe con carpetas en español** (`Google Fotos`, `Fotos del 2022`).
   - `gpth --albums duplicate-copy` genera copias reales en álbumes (el modo por defecto `shortcut` crea symlinks que se rompen fuera del contenedor).
@@ -71,12 +71,13 @@ takeout-to-synology/
 ├── AGENTS.md              # este archivo
 ├── README.md              # vista general
 ├── bin/t2s.dart           # entrypoint del CLI
-├── lib/src/               # producto: cli, config, ingest, scan, takeout, motion, report
+├── lib/src/               # producto: cli, config, ingest, scan, takeout, motion, migrate, synology, report
 ├── test/                  # suite sobre fixtures sintéticos
 ├── tool/gen_fixtures.dart # generador de fixtures sintéticos
 ├── docs/
 │   ├── PLAN.md            # plan de implementación: decisiones + roadmap
 │   ├── SPEC.md            # especificación funcional y CLI
+│   ├── SYNOLOGY-API.md    # endpoints no oficiales que usa `albums`
 │   └── IMPROVEMENTS.md    # issues de upstream mapeados a features
 ├── fixtures/
 │   ├── README.md
