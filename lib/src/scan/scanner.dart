@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -9,6 +8,7 @@ import '../motion/detect.dart';
 import '../takeout/classify.dart';
 import '../takeout/media.dart';
 import '../takeout/sidecar.dart';
+import '../takeout/sidecar_metadata.dart';
 import 'hashing.dart';
 
 /// De dónde salió la fecha de captura.
@@ -418,7 +418,7 @@ Future<void> _scanSingleDir(
 
 DateInfo _resolveDate(File media, File? sidecar) {
   if (sidecar != null) {
-    final fromSidecar = _dateFromSidecar(sidecar);
+    final fromSidecar = SidecarMetadata.parse(sidecar)?.takenAt;
     if (fromSidecar != null) {
       return DateInfo(
         takenAt: fromSidecar,
@@ -443,26 +443,6 @@ DateInfo _resolveDate(File media, File? sidecar) {
     source: DateSource.fileMtime,
     hasTime: true,
   );
-}
-
-DateTime? _dateFromSidecar(File sidecar) {
-  try {
-    final decoded = jsonDecode(sidecar.readAsStringSync());
-    if (decoded is! Map<String, dynamic>) return null;
-    for (final key in const ['photoTakenTime', 'creationTime']) {
-      final entry = decoded[key];
-      if (entry is! Map<String, dynamic>) continue;
-      final seconds = int.tryParse('${entry['timestamp']}');
-      if (seconds == null || seconds <= 0) continue;
-      final date =
-          DateTime.fromMillisecondsSinceEpoch(seconds * 1000, isUtc: true);
-      if (date.year < 1900) continue;
-      return date;
-    }
-  } catch (_) {
-    // Sidecar ilegible: se cae al nombre o al mtime.
-  }
-  return null;
 }
 
 DateTime? _classificationDate(DateInfo date) {
