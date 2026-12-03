@@ -53,8 +53,8 @@ t2s migrate --source ./takeout --dest /destino --dry-run
 t2s migrate --source ./takeout --dest /destino --apply \
             --motion-policy mux --dedupe single-copy
 
-# Verificación posterior
-t2s verify --manifest /destino/.t2s/manifest.jsonl --source ./takeout
+# Verificación posterior: destino vs manifiesto (y origen con --source)
+t2s verify --dest /destino --source ./takeout --deep --report verify.json
 
 # Crear álbumes en Synology (requiere `[synology]` en el config y las
 # variables de entorno; ver `docs/SYNOLOGY-API.md`)
@@ -100,9 +100,10 @@ Manifiesto en **JSON Lines** (`<dest>/.t2s/manifest.jsonl`), una línea por medi
 
 ```json
 {"v":1,"sha256":"…","size":123456,"src":"Takeout/Google Photos/Photos from 2019/IMG_1.jpg",
- "sourceUser":"mateo","takenAt":"2019-07-14T18:22:03Z","dateSource":"sidecar",
+ "sourceUser":"mateo","sourceRoot":"/vol0/takeout/mateo","takenAt":"2019-07-14T18:22:03Z","dateSource":"sidecar",
  "dest":"2019/2019-07/IMG_1.jpg","destRoot":"/volume1/homes/mateo/Photos","destSize":234567,
- "albums":["Vacaciones 2019"],"occurrences":["Takeout/…/IMG_1.jpg","Takeout/…/Vacaciones 2019/IMG_1.jpg"],
+ "destSha256":"…","albums":["Vacaciones 2019"],
+ "occurrences":["Takeout/…/IMG_1.jpg","Takeout/…/Vacaciones 2019/IMG_1.jpg"],
  "motion":{"embedded":true},"action":"imported","ts":"2026-12-03T12:00:00Z"}
 ```
 

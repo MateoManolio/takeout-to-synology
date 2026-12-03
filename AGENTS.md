@@ -11,7 +11,7 @@ Nació de una migración real de una familia de 6 personas (≈1,5 TB) a un Xpen
 
 ## Estado
 
-- **Fase:** M1–M5 del plan: `ingest`, `scan`, `normalize`, `migrate` y `albums` (API de Synology Photos). Roadmap en `docs/PLAN.md`.
+- **Fase:** M1–M6 del plan completos: pipeline de migración, álbumes por API, verificación, Docker y releases. Roadmap en `docs/PLAN.md`.
 - **Validado a mano:**
   - Takeout → `gpth` v3 (Dart) funciona, pero **rompe con carpetas en español** (`Google Fotos`, `Fotos del 2022`).
   - `gpth --albums duplicate-copy` genera copias reales en álbumes (el modo por defecto `shortcut` crea symlinks que se rompen fuera del contenedor).

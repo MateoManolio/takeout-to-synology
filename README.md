@@ -59,6 +59,10 @@ dart run bin/t2s.dart migrate --source ~/takeout-staging \
   --dest /volume1/homes/mateo/Photos --tz America/Argentina/Buenos_Aires
 dart run bin/t2s.dart migrate --source ~/takeout-staging \
   --dest /volume1/homes/mateo/Photos --tz America/Argentina/Buenos_Aires --apply
+
+# 4. Verificar que no se perdió nada (destino vs manifiesto y origen)
+dart run bin/t2s.dart verify --dest /volume1/homes/mateo/Photos \
+  --source ~/takeout-staging --deep --report verify.json
 ```
 
 Con `[[users]]` en `t2s.toml` se migran varias cuentas en una sola corrida,
@@ -67,7 +71,10 @@ registradas como duplicadas en el manifiesto.
 
 `scan` no escribe en el destino y es seguro repetirlo. `migrate` es dry-run
 por defecto, deja un manifiesto JSONL en `<dest>/.t2s/manifest.jsonl` y es
-reanudable: si se corta, volver a correrlo no duplica ni re-copia.
+reanudable: si se corta, volver a correrlo no duplica ni re-copia. `verify`
+compara el destino con el manifiesto (existencia y tamaño; `--deep` además el
+hash) y, si le pasás `--source`, que todos los medios del staging hayan quedado
+registrados (importados, duplicados o motion salteados).
 
 > Nota: `migrate` normaliza la copia canónica en el destino. Correr
 > `normalize` sobre el staging antes de migrar puede romper la deduplicación
@@ -127,7 +134,29 @@ takeout-to-synology/
 - **M3** (hecho): deduplicación global, routing de álbumes compartidos, `import` con manifiesto y resume.
 - **M4** (hecho): políticas de motion photos (`detect`/`keep`) y manejo del video duplicado (`archive`/`purge`/`keep`).
 - **M5** (hecho): cliente `SYNO.Foto.*`, `t2s albums` con credenciales por espacio, `--check` y `--wait`.
-- **M6**: `verify`, reportes, Docker y releases.
+- **M6** (hecho): `verify`, reportes JSON, Dockerfile y workflow de releases.
+
+## Docker
+
+La imagen incluye el binario compilado y `exiftool` (no hace falta Dart en el
+NAS):
+
+```bash
+docker build -t t2s .
+docker run --rm -v /volume1:/volume1 -v ~/takeout:/takeout t2s --help
+docker run --rm -e T2S_SYNOLOGY_PASSWORD=... \
+  -v /volume1:/volume1 -v ~/takeout:/takeout \
+  t2s migrate --config /volume1/t2s.toml --apply
+```
+
+## Releases
+
+```bash
+git tag v0.1.0 && git push --tags
+```
+
+El workflow `.github/workflows/release.yml` compila binarios para Linux x64,
+macOS arm64 y Windows x64 y los adjunta al release.
 
 ## Licencia
 

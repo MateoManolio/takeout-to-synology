@@ -26,6 +26,7 @@ rutas configurables, políticas intercambiables y degradación elegante cuando a
 | D8 | **Dedupe antes de normalizar** | La deduplicación usa el hash del archivo original; la copia canónica se normaliza en el destino. El manifiesto guarda el hash de origen y el tamaño del archivo destino para que el resume sea idempotente aunque exiftool cambie el hash de la copia. |
 | D9 | **Video suelto del motion** | Con `detect`, el MP4 de un JPG con video embebido no se importa. El archivo se mueve a `<staging>/.t2s/duplicate-videos/` (`archive`), se borra (`purge`) o queda (`keep`) **solo con `--apply` y solo si el JPG canónico ya está en el destino**. El origen (`.zip`) nunca se toca. |
 | D10 | **Credenciales por espacio** | Cada espacio personal se administra con su propio usuario DSM (`dsm_user` + `dsm_password_env`); el compartido con `[synology].username`. Si falta una contraseña o falla un login, ese espacio se saltea y el resto sigue. La API es no oficial y se valida con `albums --check`. |
+| D11 | **Verificación** | El import registra `sourceRoot`, `destSize` y `destSha256` en el manifiesto. `verify` chequea existencia y tamaño (rápido) y hash (`--deep`), más la cobertura del origen contra `src`/`occurrences`. Las líneas `error` se consideran resueltas si el mismo `src` se importó después (el manifiesto es append-only). |
 
 ## 3. Duplicados y lugar común
 
