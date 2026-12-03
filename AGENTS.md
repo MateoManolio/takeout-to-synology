@@ -11,7 +11,7 @@ Nació de una migración real de una familia de 6 personas (≈1,5 TB) a un Xpen
 
 ## Estado
 
-- **Fase:** M1 del plan: CLI Dart con `ingest` (zips reanudables) y `scan` (inventario). Roadmap en `docs/PLAN.md`.
+- **Fase:** M1–M2 del plan: `ingest`, `scan` y `normalize` (EXIF/QuickTime/GPS con zona horaria). Roadmap en `docs/PLAN.md`.
 - **Validado a mano:**
   - Takeout → `gpth` v3 (Dart) funciona, pero **rompe con carpetas en español** (`Google Fotos`, `Fotos del 2022`).
   - `gpth --albums duplicate-copy` genera copias reales en álbumes (el modo por defecto `shortcut` crea symlinks que se rompen fuera del contenedor).

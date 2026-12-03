@@ -37,7 +37,7 @@ Experimento, entonces:
 | Etapa | Entrada | Salida | Notas |
 |---|---|---|---|
 | **ingest** | `.zip` o carpeta `Takeout/` | árbol descomprimido | locale-agnóstico |
-| **normalize** | medios + sidecars `.json` | EXIF con fecha/GPS | reutiliza gpth v3 o port propio |
+| **normalize** | medios + sidecars `.json` | EXIF/QuickTime con fecha, GPS y descripción | propio, vía `exiftool`; EXIF en hora local + offset, QuickTime en UTC |
 | **media policy** | pares imagen+video | imagen motion + video archivado | `detect` (default) / `keep` / `mux` |
 | **dedupe** | medios normalizados | copia única + manifiesto | hash SHA-256 |
 | **import** | copia única | destino en el NAS | rutas + `chown` |

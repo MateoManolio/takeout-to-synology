@@ -53,9 +53,17 @@ dart run bin/t2s.dart ingest --source ~/Downloads/takeout --staging ~/takeout-st
 
 # 2. Inventario: fechas, motion photos, duplicados y sidecars huérfanos
 dart run bin/t2s.dart scan --source ~/takeout-staging --report scan.json
+
+# 3. Normalizar metadatos (dry-run; --apply para escribir con exiftool)
+dart run bin/t2s.dart normalize --source ~/takeout-staging \
+  --tz America/Argentina/Buenos_Aires
+dart run bin/t2s.dart normalize --source ~/takeout-staging \
+  --tz America/Argentina/Buenos_Aires --apply
 ```
 
 `scan` no escribe en el destino: es seguro correrlo las veces que haga falta.
+`normalize` es dry-run por defecto y deja un journal para no repetir archivos
+(`<staging>/.t2s/normalize-state.json`).
 
 ## Estructura
 
@@ -72,8 +80,8 @@ takeout-to-synology/
 
 ## Roadmap
 
-- **M1** (en curso): `ingest` + `scan`.
-- **M2**: `normalize` (EXIF/GPS/video desde sidecars, parsers de nombre).
+- **M1** (hecho): `ingest` + `scan`.
+- **M2** (hecho): `normalize` (EXIF/GPS/QuickTime desde sidecars, `tz` configurable).
 - **M3**: deduplicación global + `import` con manifiesto y resume.
 - **M4**: política de motion photos (`detect`/`keep`/`mux`).
 - **M5**: cliente `SYNO.Foto.*` y `t2s albums`.

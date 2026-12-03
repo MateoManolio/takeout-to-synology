@@ -22,6 +22,7 @@ rutas configurables, políticas intercambiables y degradación elegante cuando a
 | D4 | Input: **zips → staging** | El programa descomprime él mismo los `takeout-*.zip` a un staging, con checkpoint por zip. Prioridad: reanudable > veloz. Interrumpir y volver a correr no repite trabajo. |
 | D5 | **Experimento 0: POSITIVO** (2026-12-03) | Synology Photos **sí reconoce** los JPG motion embebidos del Takeout (verificado con pares reales en el NAS). `--motion-policy detect` confirmado como default: importar el JPG y archivar/purgar el `.MP4` duplicado. El mux (port de MotionPhoto2) queda P2, para fuentes no-Takeout (Samsung/iCloud sueltos). |
 | D6 | Multi-usuario con **routing configurable** | Duplicados: detección automática por hash. Qué va a un lugar común: decisión humana vía `shared_albums` (§3). |
+| D7 | **Semántica de fechas** | EXIF `DateTimeOriginal` con la hora local del `tz` configurado + `OffsetTimeOriginal`; QuickTime con el instante **UTC** (el átomo `mvhd` es UTC); `FileModifyDate` con offset explícito. Verificado con exiftool 13.55. |
 
 ## 3. Duplicados y lugar común
 
