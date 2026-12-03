@@ -1,0 +1,29 @@
+{
+  "title": "IMG_20200101_000000.jpg",
+  "description": "",
+  "imageViews": "1",
+  "creationTime": {
+    "timestamp": "1577836800",
+    "formatted": "2020-01-01T00:00:00.000Z"
+  },
+  "photoTakenTime": {
+    "timestamp": "1577836800",
+    "formatted": "2020-01-01T00:00:00.000Z"
+  },
+  "geoData": {
+    "latitude": -34.6,
+    "longitude": -58.4,
+    "altitude": 0.0,
+    "latitudeSpan": 0.0,
+    "longitudeSpan": 0.0
+  },
+  "geoDataExif": {
+    "latitude": -34.6,
+    "longitude": -58.4,
+    "altitude": 0.0,
+    "latitudeSpan": 0.0,
+    "longitudeSpan": 0.0
+  },
+  "people": [],
+  "url": "https://photos.google.com/photo/sintetico"
+}

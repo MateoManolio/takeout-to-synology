@@ -1,0 +1,29 @@
+{
+  "title": "huerfano.jpg",
+  "description": "",
+  "imageViews": "1",
+  "creationTime": {
+    "timestamp": "1546300800",
+    "formatted": "2019-01-01T00:00:00.000Z"
+  },
+  "photoTakenTime": {
+    "timestamp": "1546300800",
+    "formatted": "2019-01-01T00:00:00.000Z"
+  },
+  "geoData": {
+    "latitude": 0.0,
+    "longitude": 0.0,
+    "altitude": 0.0,
+    "latitudeSpan": 0.0,
+    "longitudeSpan": 0.0
+  },
+  "geoDataExif": {
+    "latitude": 0.0,
+    "longitude": 0.0,
+    "altitude": 0.0,
+    "latitudeSpan": 0.0,
+    "longitudeSpan": 0.0
+  },
+  "people": [],
+  "url": "https://photos.google.com/photo/sintetico"
+}

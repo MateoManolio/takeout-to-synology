@@ -1,0 +1,29 @@
+{
+  "title": "IMG_20190715_101500.jpg",
+  "description": "",
+  "imageViews": "1",
+  "creationTime": {
+    "timestamp": "1563609600",
+    "formatted": "2019-07-20T08:00:00.000Z"
+  },
+  "photoTakenTime": {
+    "timestamp": "1563609600",
+    "formatted": "2019-07-20T08:00:00.000Z"
+  },
+  "geoData": {
+    "latitude": 0.0,
+    "longitude": 0.0,
+    "altitude": 0.0,
+    "latitudeSpan": 0.0,
+    "longitudeSpan": 0.0
+  },
+  "geoDataExif": {
+    "latitude": 0.0,
+    "longitude": 0.0,
+    "altitude": 0.0,
+    "latitudeSpan": 0.0,
+    "longitudeSpan": 0.0
+  },
+  "people": [],
+  "url": "https://photos.google.com/photo/sintetico"
+}
