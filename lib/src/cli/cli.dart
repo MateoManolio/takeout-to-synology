@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import '../config/config.dart';
 import '../ingest/ingest.dart';
 import '../logger.dart';
+import '../normalize/normalize.dart';
 import '../report/report.dart';
 import '../scan/scanner.dart';
 import '../version.dart';
@@ -52,6 +53,8 @@ Future<int> runCli(List<String> args) async {
         return await _runIngest(command, configPath, logger);
       case 'scan':
         return await _runScan(command, configPath, logger);
+      case 'normalize':
+        return await _runNormalize(command, configPath, logger);
       default:
         stdout.writeln(_usage());
         return 64;
@@ -140,6 +143,73 @@ Future<int> _runScan(
   return 0;
 }
 
+Future<int> _runNormalize(
+  ArgResults command,
+  String? configPath,
+  Logger logger,
+) async {
+  final config = T2sConfig.load(path: configPath);
+  final source = command['source'] as String;
+  final apply = command['apply'] as bool;
+  final tz = (command['tz'] as String?) ?? config.tz;
+  final concurrency = int.tryParse(command['concurrency'] as String) ?? 4;
+  if (concurrency < 1) {
+    throw const FormatException('--concurrency debe ser al menos 1');
+  }
+  if (tz == null) {
+    logger.warn('No hay zona horaria configurada (tz en t2s.toml o --tz): '
+        'se usa la del sistema, que en el NAS puede ser UTC.');
+  }
+
+  logger.info('Normalize de $source${tz != null ? ' (tz: $tz)' : ''}');
+  final result = await normalizeDirectory(
+    source: source,
+    apply: apply,
+    tz: tz,
+    concurrency: concurrency,
+    logger: logger,
+  );
+
+  final sources = [
+    for (final source in DateSource.values)
+      if ((result.plannedBySource[source] ?? 0) > 0)
+        '${_dateSourceLabel(source)} ${result.plannedBySource[source]}',
+  ].join(' · ');
+
+  logger
+    ..info('')
+    ..info('Archivos: ${result.total} (nuevos: ${result.planned}, '
+        'ya normalizados: ${result.skipped}, errores: ${result.errors})');
+  if (sources.isNotEmpty) logger.info('Origen de fecha: $sources');
+
+  if (!apply) {
+    logger.info(
+        'Dry-run: no se escribió nada. Usá --apply para escribir con exiftool.');
+    for (final sample in result.samples) {
+      logger.info('  $sample');
+    }
+  }
+
+  if (result.errorMessages.isNotEmpty) {
+    logger.error('Errores:');
+    for (final error in result.errorMessages.take(50)) {
+      logger.error('  $error');
+    }
+    if (result.errorMessages.length > 50) {
+      logger.error('  … y ${result.errorMessages.length - 50} más');
+    }
+    return 2;
+  }
+  return 0;
+}
+
+String _dateSourceLabel(DateSource source) => switch (source) {
+      DateSource.sidecar => 'sidecar',
+      DateSource.filename => 'nombre',
+      DateSource.fileMtime => 'mtime',
+      DateSource.unknown => 'desconocida',
+    };
+
 ArgParser _buildParser() {
   final parser = ArgParser()..addFlag('help', abbr: 'h', negatable: false);
   _addGlobalOptions(parser);
@@ -162,6 +232,16 @@ ArgParser _buildParser() {
         help:
             'Calcular SHA-256 para detectar duplicados (desactivar con --no-hash)')
     ..addOption('report', help: 'Escribir el inventario completo en JSON');
+
+  parser.addCommand('normalize', _commandParser())
+    ..addOption('source',
+        abbr: 's', mandatory: true, help: 'Carpeta descomprimida a normalizar')
+    ..addFlag('apply',
+        negatable: false, help: 'Escribir los metadatos (default: dry-run)')
+    ..addOption('tz',
+        help: 'Zona horaria IANA (default: tz del config o del sistema)')
+    ..addOption('concurrency',
+        defaultsTo: '4', help: 'Procesos exiftool en paralelo');
 
   return parser;
 }
@@ -195,6 +275,7 @@ Uso: t2s <comando> [opciones]
 Comandos:
   ingest    Descomprime los takeout-*.zip a una carpeta de staging (reanudable)
   scan      Inventaría un Takeout descomprimido: fechas, motion, duplicados
+  normalize Escribe EXIF/QuickTime/GPS a partir de los sidecars (dry-run por defecto)
   version   Muestra la versión
 
 Opciones de ingest:
@@ -205,6 +286,12 @@ Opciones de scan:
   -s, --source <ruta>   Carpeta descomprimida
       --no-hash         No calcular SHA-256 (más rápido, sin deduplicación)
       --report <ruta>   Escribir el inventario completo en JSON
+
+Opciones de normalize:
+  -s, --source <ruta>   Carpeta descomprimida a normalizar
+      --apply           Escribir los metadatos (default: dry-run)
+      --tz <iana>       Zona horaria (default: tz del config o del sistema)
+      --concurrency N   Procesos exiftool en paralelo (default: 4)
 
 Opciones globales (antes o después del comando):
   -c, --config <ruta>   Archivo de configuración TOML (default: ./t2s.toml)
