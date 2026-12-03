@@ -24,6 +24,7 @@ rutas configurables, políticas intercambiables y degradación elegante cuando a
 | D6 | Multi-usuario con **routing configurable** | Duplicados: detección automática por hash. Qué va a un lugar común: decisión humana vía `shared_albums` (§3). |
 | D7 | **Semántica de fechas** | EXIF `DateTimeOriginal` con la hora local del `tz` configurado + `OffsetTimeOriginal`; QuickTime con el instante **UTC** (el átomo `mvhd` es UTC); `FileModifyDate` con offset explícito. Verificado con exiftool 13.55. |
 | D8 | **Dedupe antes de normalizar** | La deduplicación usa el hash del archivo original; la copia canónica se normaliza en el destino. El manifiesto guarda el hash de origen y el tamaño del archivo destino para que el resume sea idempotente aunque exiftool cambie el hash de la copia. |
+| D9 | **Video suelto del motion** | Con `detect`, el MP4 de un JPG con video embebido no se importa. El archivo se mueve a `<staging>/.t2s/duplicate-videos/` (`archive`), se borra (`purge`) o queda (`keep`) **solo con `--apply` y solo si el JPG canónico ya está en el destino**. El origen (`.zip`) nunca se toca. |
 
 ## 3. Duplicados y lugar común
 

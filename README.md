@@ -74,6 +74,21 @@ reanudable: si se corta, volver a correrlo no duplica ni re-copia.
 > (los duplicados de año/álbum dejarían de ser byte a byte idénticos); ese
 > comando queda para quien quiera normalizar un árbol en el lugar.
 
+### Motion photos
+
+Los JPG del Takeout ya traen el video embebido. Con `motion_policy = "detect"`
+(default) se importa el JPG y el `.MP4` suelto se trata como duplicado:
+
+| `duplicate_videos` | Qué hace con el MP4 suelto |
+|---|---|
+| `archive` (default) | lo mueve a `<staging>/.t2s/duplicate-videos/` |
+| `purge` | lo borra (el origen `.zip` nunca se toca) |
+| `keep` | lo deja en el staging |
+
+`motion_policy = "keep"` importa imagen y video por separado. El mux real de
+pares sin video embebido (`mux`) todavía no está implementado: avisa y los
+importa como imagen + video.
+
 ## Estructura
 
 ```
@@ -92,7 +107,7 @@ takeout-to-synology/
 - **M1** (hecho): `ingest` + `scan`.
 - **M2** (hecho): `normalize` (EXIF/GPS/QuickTime desde sidecars, `tz` configurable).
 - **M3** (hecho): deduplicación global, routing de álbumes compartidos, `import` con manifiesto y resume.
-- **M4**: política de motion photos (`detect`/`keep`/`mux`).
+- **M4** (hecho): políticas de motion photos (`detect`/`keep`) y manejo del video duplicado (`archive`/`purge`/`keep`).
 - **M5**: cliente `SYNO.Foto.*` y `t2s albums`.
 - **M6**: `verify`, reportes, Docker y releases.
 

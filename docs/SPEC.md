@@ -38,7 +38,7 @@ Experimento, entonces:
 |---|---|---|---|
 | **ingest** | `.zip` o carpeta `Takeout/` | árbol descomprimido | locale-agnóstico |
 | **normalize** | medios + sidecars `.json` | EXIF/QuickTime con fecha, GPS y descripción | propio, vía `exiftool`; EXIF en hora local + offset, QuickTime en UTC |
-| **media policy** | pares imagen+video | imagen motion + video archivado | `detect` (default) / `keep` / `mux` |
+| **media policy** | pares imagen+video | imagen motion + video archivado | `detect` (default: archiva/purga el MP4 duplicado en `<staging>/.t2s/duplicate-videos/`) / `keep` / `mux` (pendiente) |
 | **dedupe** | medios normalizados | copia única + manifiesto | hash SHA-256 |
 | **import** | copia única | destino en el NAS | rutas + `chown` |
 | **verify** | manifiesto | reporte | conteos + hashes |
