@@ -65,6 +65,8 @@ Future<int> runCli(List<String> args) async {
         return await _runAlbums(command, configPath, logger);
       case 'verify':
         return await _runVerify(command, configPath, logger);
+      case 'pipeline':
+        return await _runPipeline(command, configPath, logger);
       default:
         stdout.writeln(_usage());
         return 64;
@@ -357,31 +359,17 @@ String _passwordEnvName(String label) {
   return 'T2S_PASSWORD_$normalized';
 }
 
-Future<int> _runAlbums(
-  ArgResults command,
-  String? configPath,
-  Logger logger,
-) async {
-  final config = T2sConfig.load(path: configPath);
+String _userLabel(UserMapping user) => user.name ?? p.basename(user.home);
+
+/// Arma los espacios de Synology Photos con las credenciales del entorno.
+List<SynologySpace> _buildSpaces({
+  required T2sConfig config,
+  required List<String> personalRoots,
+  required String? sharedRoot,
+  required Logger logger,
+}) {
   final synology = config.synology;
-  if (synology.url == null ||
-      synology.url!.isEmpty ||
-      synology.username == null ||
-      synology.username!.isEmpty) {
-    throw const FormatException(
-        'Configurá [synology] url y username en t2s.toml '
-        '(o T2S_SYNOLOGY_URL / T2S_SYNOLOGY_USERNAME)');
-  }
-  final baseUri = Uri.parse(synology.url!);
   final env = Platform.environment;
-
-  final destFlags =
-      (command['dest'] as List<String>? ?? const <String>[]).toList();
-  final personalRoots = destFlags.isNotEmpty
-      ? destFlags
-      : [for (final user in config.users) user.home];
-  final sharedRoot = (command['shared-root'] as String?) ?? config.sharedRoot;
-
   final spaces = <SynologySpace>[];
   final seen = <String>{};
 
@@ -431,6 +419,40 @@ Future<int> _runAlbums(
       }
     }
   }
+
+  return spaces;
+}
+
+Future<int> _runAlbums(
+  ArgResults command,
+  String? configPath,
+  Logger logger,
+) async {
+  final config = T2sConfig.load(path: configPath);
+  final synology = config.synology;
+  if (synology.url == null ||
+      synology.url!.isEmpty ||
+      synology.username == null ||
+      synology.username!.isEmpty) {
+    throw const FormatException(
+        'Configurá [synology] url y username en t2s.toml '
+        '(o T2S_SYNOLOGY_URL / T2S_SYNOLOGY_USERNAME)');
+  }
+  final baseUri = Uri.parse(synology.url!);
+
+  final destFlags =
+      (command['dest'] as List<String>? ?? const <String>[]).toList();
+  final personalRoots = destFlags.isNotEmpty
+      ? destFlags
+      : [for (final user in config.users) user.home];
+  final sharedRoot = (command['shared-root'] as String?) ?? config.sharedRoot;
+
+  final spaces = _buildSpaces(
+    config: config,
+    personalRoots: personalRoots,
+    sharedRoot: sharedRoot,
+    logger: logger,
+  );
 
   if (spaces.isEmpty) {
     throw const FormatException(
@@ -645,6 +667,184 @@ Future<int> _runVerify(
   return result.ok ? 0 : 2;
 }
 
+Future<int> _runPipeline(
+  ArgResults command,
+  String? configPath,
+  Logger logger,
+) async {
+  final config = T2sConfig.load(path: configPath);
+  if (config.users.isEmpty) {
+    throw const FormatException(
+        'pipeline necesita [[users]] en t2s.toml (con zips y/o staging)');
+  }
+  final apply = command['apply'] as bool;
+  final normalize = command['normalize'] as bool;
+  final deep = command['deep'] as bool;
+  final withAlbums = command['albums'] as bool;
+  final concurrency = int.tryParse(command['concurrency'] as String) ?? 4;
+  final waitSeconds = int.tryParse(command['wait'] as String) ?? 0;
+  if (config.tz == null) {
+    logger.warn('No hay tz configurada: las fechas pueden quedar corridas. '
+        'Agregá tz = "America/..." en t2s.toml.');
+  }
+  if (!apply) {
+    logger.info('Pipeline en dry-run: no se copia nada a Synology '
+        '(solo se prepara el staging).');
+  }
+
+  var exitCode = 0;
+
+  // 1. Ingesta por cuenta (solo si hay carpeta de zips configurada).
+  for (final user in config.users) {
+    final zips = user.zips;
+    if (zips == null || zips.isEmpty) continue;
+    if (!Directory(zips).existsSync()) {
+      logger.warn('Zips de ${_userLabel(user)}: no existe $zips; se saltea.');
+      continue;
+    }
+    final hasZips = Directory(zips).listSync().whereType<File>().any((file) =>
+        p.extension(file.path).toLowerCase() == '.zip' &&
+        !p.basename(file.path).startsWith('._'));
+    if (!hasZips) continue;
+
+    logger.info('');
+    logger
+        .info('Descomprimiendo zips de ${_userLabel(user)} → ${user.takeout}');
+    final ingest =
+        await ingestZips(source: zips, staging: user.takeout, logger: logger);
+    logger.info('Zips: ${ingest.zips.length} · entradas: '
+        '${ingest.extractedCount} extraídas, '
+        '${ingest.existingCount} ya existían, '
+        '${ingest.renamedCount} renombradas');
+    if (ingest.errorCount > 0) {
+      exitCode = 2;
+      logger.error('${ingest.errorCount} entradas con error en los zips de '
+          '${_userLabel(user)}');
+    }
+  }
+
+  // 2. Migración con las cuentas cuyo staging existe.
+  final mappings = <MigrationMapping>[];
+  for (final user in config.users) {
+    if (!Directory(user.takeout).existsSync()) {
+      logger.warn('Sin staging para ${_userLabel(user)} (${user.takeout}): '
+          'se saltea. ¿Corriste la ingesta?');
+      continue;
+    }
+    mappings.add(MigrationMapping(
+      source: user.takeout,
+      dest: user.home,
+      user: _userLabel(user),
+      owner: user.owner,
+    ));
+  }
+  if (mappings.isEmpty) {
+    throw const FormatException('No hay ningún staging existente. Revisá '
+        '"zips"/"takeout" en [[users]] o corré `t2s ingest`.');
+  }
+
+  logger.info('');
+  final migrateResult = await migrate(
+    mappings: mappings,
+    folderTemplate: config.folderTemplate,
+    motionPolicy: config.motionPolicy,
+    onMissingDest: config.onMissingDest,
+    fallbackDest: config.fallbackDest,
+    sharedRoot: config.sharedRoot,
+    sharedAlbums: config.sharedAlbums,
+    tz: config.tz,
+    apply: apply,
+    normalize: normalize,
+    duplicateVideos: config.duplicateVideos,
+    concurrency: concurrency,
+    logger: logger,
+  );
+  logger.info('Migración: ${migrateResult.imported} importadas · '
+      '${migrateResult.skippedExisting} ya existían · '
+      '${migrateResult.skippedDuplicate} duplicadas · '
+      '${migrateResult.motionSkipped} motion sueltos · '
+      '${migrateResult.errors} errores · '
+      '${humanBytes(migrateResult.bytesCopied)}');
+  if (migrateResult.errors > 0) exitCode = 2;
+
+  // 3. Verificación (si hay manifiestos de corridas anteriores o de esta).
+  final manifestFiles = <String>{};
+  final roots = <String>{
+    for (final user in config.users) user.home,
+    if (config.sharedRoot != null) config.sharedRoot!,
+  };
+  for (final root in roots) {
+    final file = p.join(root, '.t2s', 'manifest.jsonl');
+    if (File(file).existsSync()) manifestFiles.add(file);
+  }
+  if (manifestFiles.isNotEmpty) {
+    final sources = [
+      for (final user in config.users)
+        if (Directory(user.takeout).existsSync()) user.takeout,
+    ];
+    logger.info('');
+    final verifyResult = await verifyManifests(
+      manifestFiles: manifestFiles.toList(),
+      sourceRoots: sources,
+      deep: deep,
+      logger: logger,
+    );
+    logger.info('Verificación: ${verifyResult.ok ? 'OK' : 'con problemas'} · '
+        '${verifyResult.missing} faltan · '
+        '${verifyResult.sizeMismatches} tamaño · '
+        '${verifyResult.hashMismatches} hash · '
+        '${verifyResult.unresolvedErrors} errores sin resolver · '
+        '${verifyResult.unaccounted} sin contabilizar');
+    if (!verifyResult.ok) exitCode = 2;
+  } else if (apply) {
+    logger.warn('No se encontraron manifiestos para verificar todavía.');
+  }
+
+  // 4. Álbumes (opcional).
+  if (withAlbums) {
+    if (config.synology.url == null || config.synology.username == null) {
+      logger.warn(
+          'Álbumes salteados: falta [synology] url/username en t2s.toml.');
+    } else {
+      final spaces = _buildSpaces(
+        config: config,
+        personalRoots: [for (final user in config.users) user.home],
+        sharedRoot: config.sharedRoot,
+        logger: logger,
+      );
+      if (spaces.isEmpty) {
+        logger.warn('Álbumes salteados: no hay credenciales DSM. Definí '
+            'T2S_SYNOLOGY_PASSWORD y T2S_PASSWORD_<CUENTA>.');
+      } else {
+        logger.info('');
+        final albumsResult = await runAlbums(
+          spaces: spaces,
+          baseUri: Uri.parse(config.synology.url!),
+          options: AlbumsRunOptions(
+            apply: apply,
+            wait: Duration(seconds: waitSeconds),
+          ),
+          logger: logger,
+        );
+        logger.info('Álbumes: ${albumsResult.created} creados · '
+            '${albumsResult.added} fotos agregadas · '
+            '${albumsResult.missing} sin indexar · '
+            '${albumsResult.errors} espacios con error');
+        if (albumsResult.errors > 0 || albumsResult.missing > 0) {
+          exitCode = 2;
+          logger.info('Si hay fotos sin indexar, volvé a levantar el pipeline '
+              'cuando Synology termine de indexar.');
+        }
+      }
+    }
+  }
+
+  logger
+    ..info('')
+    ..info('Pipeline terminado${exitCode == 0 ? ' OK' : ' con pendientes'}');
+  return exitCode;
+}
+
 ArgParser _buildParser() {
   final parser = ArgParser()..addFlag('help', abbr: 'h', negatable: false);
   _addGlobalOptions(parser);
@@ -723,6 +923,24 @@ ArgParser _buildParser() {
     ..addOption('report',
         help: 'Escribir el resultado de la verificación en JSON');
 
+  parser.addCommand('pipeline', _commandParser())
+    ..addFlag('apply',
+        negatable: false,
+        help: 'Copiar a Synology y crear álbumes (default: dry-run)')
+    ..addFlag('normalize',
+        defaultsTo: true,
+        negatable: true,
+        help: 'Normalizar la copia (--no-normalize para omitir)')
+    ..addFlag('deep',
+        negatable: false, help: 'Verificación profunda de hashes al final')
+    ..addFlag('albums',
+        negatable: false,
+        help: 'Crear álbumes al final (requiere [synology] y credenciales)')
+    ..addOption('wait',
+        defaultsTo: '0',
+        help: 'Segundos de espera para indexación al crear álbumes')
+    ..addOption('concurrency', defaultsTo: '4', help: 'Copias en paralelo');
+
   return parser;
 }
 
@@ -759,6 +977,7 @@ Comandos:
   migrate   Copia al destino con deduplicación, routing de álbumes y manifiesto
   albums    Crea los álbumes en Synology Photos por API (dry-run por defecto)
   verify    Verifica destinos y cobertura del origen contra los manifiestos
+  pipeline  Hace ingest + migrate + verify (+albums) en una sola corrida
   version   Muestra la versión
 
 Opciones de ingest:
@@ -802,6 +1021,14 @@ Opciones de verify:
   -s, --source <ruta>   Staging a verificar como origen (repetible)
       --deep            Comparar hashes de destino (más lento)
       --report <ruta>   Resultado en JSON
+
+Opciones de pipeline:
+      --apply           Copiar a Synology y crear álbumes (default: dry-run)
+      --no-normalize    No escribir EXIF/QuickTime en la copia
+      --deep            Verificación profunda de hashes al final
+      --albums          Crear álbumes al final (requiere [synology])
+      --wait <segundos> Espera de indexación para álbumes (default: 0)
+      --concurrency N   Copias en paralelo (default: 4)
 
 Opciones globales (antes o después del comando):
   -c, --config <ruta>   Archivo de configuración TOML (default: ./t2s.toml)

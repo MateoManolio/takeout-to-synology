@@ -20,6 +20,7 @@ class SynologyConfig {
 /// Un mapeo takeout → destino personal de Synology (tabla `[[users]]` del TOML).
 class UserMapping {
   final String? name;
+  final String? zips;
   final String takeout;
   final String home;
   final String? owner;
@@ -28,6 +29,7 @@ class UserMapping {
 
   const UserMapping({
     this.name,
+    this.zips,
     required this.takeout,
     required this.home,
     this.owner,
@@ -37,6 +39,7 @@ class UserMapping {
 
   Map<String, Object?> toJson() => {
         if (name != null) 'name': name,
+        if (zips != null) 'zips': zips,
         'takeout': takeout,
         'home': home,
         if (owner != null) 'owner': owner,
@@ -209,6 +212,7 @@ class T2sConfig {
         if (item is Map)
           UserMapping(
             name: item['name'] is String ? item['name'] as String : null,
+            zips: item['zips'] is String ? item['zips'] as String : null,
             takeout: _requiredString(item, 'takeout'),
             home: _requiredString(item, 'home'),
             owner: item['owner'] is String ? item['owner'] as String : null,

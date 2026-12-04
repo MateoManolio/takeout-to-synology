@@ -22,7 +22,9 @@ String renderFolderTemplate(
   final rendered = value
       .replaceAll('{yyyy}', year)
       .replaceAll('{yyyy-MM}', '$year-$month')
+      .replaceAll('{MM}', month)
       .replaceAll('{mm}', month)
+      .replaceAll('{DD}', day)
       .replaceAll('{dd}', day)
       .replaceAll('{album}', sanitizeSegment(albumName));
 

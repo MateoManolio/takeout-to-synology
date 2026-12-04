@@ -43,6 +43,19 @@ void main() {
           '2019');
     });
 
+    test('acepta {MM}/{DD} como alias de mes y día', () {
+      expect(
+        renderFolderTemplate('{yyyy}/{MM}/{dd}',
+            clock: clock, albums: const []),
+        '2019/07/14',
+      );
+      expect(
+        renderFolderTemplate('{yyyy}/{MM}/{DD}',
+            clock: clock, albums: const []),
+        '2019/07/14',
+      );
+    });
+
     test('flat y vacío dejan todo en la raíz', () {
       expect(renderFolderTemplate('flat', clock: clock, albums: const []), '');
       expect(renderFolderTemplate('', clock: clock, albums: const []), '');
