@@ -53,6 +53,9 @@ t2s migrate --source ./takeout --dest /destino --dry-run
 t2s migrate --source ./takeout --dest /destino --apply \
             --motion-policy mux --dedupe single-copy
 
+# Pipeline completo para Docker / Container Manager
+t2s pipeline --config t2s.toml --apply --deep --albums --wait 300
+
 # Verificación posterior: destino vs manifiesto (y origen con --source)
 t2s verify --dest /destino --source ./takeout --deep --report verify.json
 

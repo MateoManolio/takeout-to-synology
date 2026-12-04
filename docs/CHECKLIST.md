@@ -14,8 +14,11 @@
 - [ ] **Zona horaria** (`tz`): la del lugar donde se tomaron las fotos
       (ej. `America/Argentina/Buenos_Aires`). Sin esto, las horas pueden
       quedar corridas.
-- [ ] **Layout de carpetas**: `{yyyy}/{yyyy-MM}` (recomendado) o `{yyyy}` o
-      `flat`.
+- [ ] **Layout de carpetas**: `{yyyy}/{yyyy-MM}` (recomendado),
+      `{yyyy}/{MM}/{dd}`, `{yyyy}`, `{album}` o `flat`. Tokens: `{yyyy}`,
+      `{yyyy-MM}`, `{mm}`/`{MM}`, `{dd}`/`{DD}`, `{album}`.
+- [ ] **Qué muestra Synology**: la app siempre muestra una cronología; el
+      layout de carpetas se ve en File Station y en la vista "Carpetas".
 - [ ] **Motion photos**: `detect` (recomendado), `keep` (importar imagen y
       video por separado) o `mux` (todavía no implementado; se comporta como
       `detect`).
@@ -33,12 +36,17 @@
 - [ ] `t2s --version` responde.
 - [ ] `t2s.toml` creado desde `examples/t2s.example.toml`, con `[synology]` y
       un bloque `[[users]]` por cuenta (sin contraseñas en el archivo).
+- [ ] Por cuenta: carpeta de `zips` (opcional) y `takeout` (staging) definidos.
 - [ ] Variables de entorno cargadas:
       - `T2S_SYNOLOGY_PASSWORD` (usuario admin del espacio compartido)
       - `T2S_PASSWORD_<NOMBRE>` por cada cuenta personal (o `dsm_password_env`)
-      - `T2S_SYNOLOGY_OTP` si hay 2FA
+      - `T2S_SYNOLOGY_OTP` solo si hay 2FA
 - [ ] **Backup**: los `.zip` del Takeout intactos y en un solo lugar. No se
       borran en ningún paso.
+
+> **Alternativa sin comandos**: con Synology Container Manager podés levantar
+> todo como Project usando `compose.yaml` + `examples/t2s.synology.toml`
+> (`t2s pipeline --apply --deep --albums`). Ver el README.
 
 ## 2. Takeout
 
@@ -120,6 +128,17 @@ t2s migrate --config t2s.toml --apply
 - [ ] Criterio: 0 errores; conteos de duplicados estables.
 
 ## 8. Indexación y álbumes
+
+Antes de configurar credenciales, tené en cuenta:
+
+- La URL de DSM es `https://<IP-del-NAS>:5001` (recomendado) o
+  `http://<IP-del-NAS>:5000`. Usá la IP de la LAN, no `localhost` (menos desde
+  un contenedor).
+- Con certificado self-signed: `verify_tls = false`.
+- El usuario de `[synology].username` es el que crea álbumes en el **espacio
+  compartido** (normalmente admin). Cada espacio personal usa su propio login
+  DSM (`dsm_user` + `T2S_PASSWORD_<CUENTA>`).
+- Si **no hay 2FA**, no hace falta `T2S_SYNOLOGY_OTP`.
 
 - [ ] Esperar a que Synology termine de indexar (las fotos se ven en la app).
       Si no aparecen, forzar reindexado desde Synology Photos.

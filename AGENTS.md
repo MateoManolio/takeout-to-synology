@@ -11,7 +11,7 @@ Nació de una migración real de una familia de 6 personas (≈1,5 TB) a un Xpen
 
 ## Estado
 
-- **Fase:** M1–M6 del plan completos: pipeline de migración, álbumes por API, verificación, Docker y releases. Roadmap en `docs/PLAN.md`.
+- **Fase:** M1–M6 del plan completos, más el modo `pipeline` y Container Manager. Roadmap en `docs/PLAN.md`.
 - **Validado a mano:**
   - Takeout → `gpth` v3 (Dart) funciona, pero **rompe con carpetas en español** (`Google Fotos`, `Fotos del 2022`).
   - `gpth --albums duplicate-copy` genera copias reales en álbumes (el modo por defecto `shortcut` crea symlinks que se rompen fuera del contenedor).
@@ -84,7 +84,10 @@ takeout-to-synology/
 │   ├── README.md
 │   └── 2025-motion-samples/   # 4 pares JPG+MP4+JSON reales (no se commitean)
 ├── fixtures-synth/        # fixtures sintéticos commiteados (tests y CI)
-├── examples/t2s.example.toml
+├── examples/
+│   ├── t2s.example.toml   # configuración de referencia
+│   └── t2s.synology.toml  # configuración para Docker/Container Manager
+├── compose.yaml           # proyecto para Synology Container Manager
 └── tools/
     └── MotionPhoto2/      # vendor, MIT (referencia para la etapa mux)
 ```

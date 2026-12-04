@@ -26,6 +26,9 @@ cleanly is harder than it looks:
 
 `t2s` (short for *takeout-to-synology*) fixes those three things.
 
+> **Note:** the program's messages are in Spanish. This guide explains every
+> step and what to look for in English.
+
 ## What it does
 
 1. **Unpacks** your Takeout `.zip` files into one working folder. If it is
@@ -76,8 +79,7 @@ cleanly is harder than it looks:
   `shared_root` there.
 - **Self-signed certificates**: for a home NAS, set `verify_tls = false` in
   the config.
-- **A photo that ended up in another family member's personal space cannot be
-  added to your personal albums** (Synology keeps personal spaces separate).
+- **A photo that ended up in another family member's personal space cannot be added to your personal albums** (Synology keeps personal spaces separate).
   The tool reports a warning and continues.
 - **Prebuilt binaries**: Linux x64, macOS Apple Silicon, Windows x64. On an
   Intel Mac or ARM NAS, use Docker or build from source.
@@ -100,8 +102,8 @@ cleanly is harder than it looks:
 
 ### Option 1 — Download the ready-to-use program (easiest)
 
-Open the **Releases** page of this repository and download the file for your
-system:
+Open the [Releases page](https://github.com/MateoManolio/takeout-to-synology/releases)
+and download the file for your system:
 
 | System | File |
 |---|---|
@@ -122,11 +124,21 @@ Then:
 
 ### Option 2 — Docker (recommended when running on the NAS)
 
-The image includes the program **and** `exiftool`. From a copy of this
-repository:
+The image includes the program **and** `exiftool`. It is built automatically
+for Linux x64 and ARM64:
 
 ```bash
-git clone <this-repository-url>
+docker pull ghcr.io/mateomanolio/takeout-to-synology:latest
+docker run --rm ghcr.io/mateomanolio/takeout-to-synology:latest --version
+```
+
+If the package is private, make it public in the repository's package settings
+(one time), or log in to GHCR first with a GitHub token.
+
+You can also build it yourself from a copy of the repository:
+
+```bash
+git clone https://github.com/MateoManolio/takeout-to-synology.git
 cd takeout-to-synology
 docker build -t t2s .
 docker run --rm t2s --version
@@ -137,7 +149,7 @@ docker run --rm t2s --version
 You need Dart 3.5+.
 
 ```bash
-git clone <this-repository-url>
+git clone https://github.com/MateoManolio/takeout-to-synology.git
 cd takeout-to-synology
 dart pub get
 dart run bin/t2s.dart --version
@@ -154,6 +166,16 @@ t2s migrate   --config t2s.toml            # rehearsal, changes nothing
 t2s migrate   --config t2s.toml --apply    # real copy
 t2s verify    --config t2s.toml --deep     # did everything arrive?
 ```
+
+If you run it on the NAS with Docker or Container Manager, the same flow is a
+single command:
+
+```bash
+t2s pipeline --config t2s.toml --apply --deep --albums --wait 300
+```
+
+It unpacks each account's zips (if configured), copies, verifies and creates
+albums in order. See [Run everything with Container Manager](#run-everything-with-container-manager-no-commands).
 
 The rest of this page explains each step, what to expect, and how to go back
 safely.
@@ -233,10 +255,32 @@ In plain words:
 
 - `tz`: the timezone where the photos were taken. Dates are written in this
   timezone.
-- `folder_template`: how folders are created in Synology.
-  `{yyyy}/{yyyy-MM}` means `2019/2019-07`. You can also use `{yyyy}`, or
-  `flat` for no subfolders.
+- `folder_template`: how folders are created **inside** the Synology Photos
+  root (the `home` path). Tokens:
+
+  | Token | Meaning | Example |
+  |---|---|---|
+  | `{yyyy}` | year | `2019` |
+  | `{yyyy-MM}` | year-month | `2019-07` |
+  | `{mm}` or `{MM}` | month | `07` |
+  | `{dd}` or `{DD}` | day | `14` |
+  | `{album}` | album name (sanitized) | `Vacaciones` |
+  | `flat` | no subfolders | |
+
+  Examples: `{yyyy}/{yyyy-MM}` → `2019/2019-07`;
+  `{yyyy}/{MM}/{dd}` → `2019/07/14`; `flat` → all files in the root.
+
+  **How does this look in Synology?** Synology Photos always shows a
+  chronological timeline, regardless of the folder layout. The folders you
+  choose are what you see in **File Station** and in the **Folders** view of
+  Synology Photos. So the layout is for physical organization and backups; the
+  timeline comes from the dates `t2s` writes. `{album}` only makes sense in
+  "folder mode": a photo that belongs to several albums uses the first album
+  name.
+
 - Each `[[users]]` block is one Google account:
+  - `zips` (optional): folder with that account's Takeout `.zip` files. When
+    set, `t2s pipeline` unpacks it automatically.
   - `takeout`: the working folder from Step 2 (or the folder where you
     unzipped by hand).
   - `home`: that person's personal Synology Photos folder.
@@ -332,6 +376,29 @@ Synology's database, which is why the tool uses the API.
   visible yet.
 - If one account fails, the others continue.
 
+**Which URL and user should I use?**
+
+```toml
+[synology]
+url = "https://192.168.0.88:5001"   # your NAS IP
+username = "admin"
+verify_tls = false                   # self-signed certificate at home
+```
+
+- **URL**: `https://<NAS-IP>:5001` (recommended) or `http://<NAS-IP>:5000`.
+  Use the NAS LAN IP, not `localhost` (especially from a container).
+- **username**: the DSM user that will create albums in the **shared** space
+  (usually an admin). Each personal space uses its own DSM login
+  (`dsm_user` / `T2S_PASSWORD_<NAME>`).
+- **2FA is optional.** If it is off (most home setups), you don't need
+  `T2S_SYNOLOGY_OTP`. If it is on, set the current code before running.
+- If you don't care about albums, skip the `[synology]` section and this step.
+  Everything else works without it.
+
+> Quick test: `t2s albums --check` should show
+> `OK: N álbumes, M carpetas raíz` for each space. If it returns `400`, `403`
+> or `404`, the error message says which credential or 2FA setting to fix.
+
 ### Step 8 — Prove nothing was lost (verify)
 
 ```bash
@@ -365,25 +432,68 @@ Open Synology Photos and:
 Keep the original `.zip` files for a few months. Disk space is cheap; peace of
 mind is cheaper.
 
-## Using it on the NAS with Docker
+## Run everything with Container Manager (no commands)
 
-Running on the NAS is usually faster than copying over SMB.
+If you use Synology's **Container Manager**, you can run the whole migration as
+a **Project** and just press Start:
+
+1. Create `/volume1/docker/t2s/` and copy there:
+   - your `t2s.toml` (start from
+     [`examples/t2s.synology.toml`](examples/t2s.synology.toml));
+   - the [`compose.yaml`](compose.yaml) file.
+2. In Container Manager: **Project → Create**:
+   - **Project path**: `/volume1/docker/t2s`
+   - **Source**: *Create docker-compose.yml* → paste `compose.yaml`
+3. Set the environment variables (or provide a `.env` file next to the
+   compose file): DSM passwords and, if needed, the OTP code.
+4. Adjust the volume paths in the YAML to your real folders (takeout, NAS).
+5. Start the project and open its **logs**. It runs once and exits.
+
+The container runs:
+
+```
+t2s pipeline --config /config/t2s.toml --apply --deep --albums --wait 300
+```
+
+In order, it:
+
+1. unpacks each account's zips (if `zips` is set in `[[users]]`);
+2. copies everything to Synology (resumable);
+3. verifies the result;
+4. creates albums if Synology finished indexing.
+
+**If it stops or says "not indexed":** start the project again. It resumes,
+does not duplicate anything, and albums are retried.
+
+**Image:** it is published automatically to
+`ghcr.io/mateomanolio/takeout-to-synology:latest` on every push to `main` and
+on version tags. If Container Manager says the image cannot be pulled, make the
+package public once (repository → Packages → package settings → visibility) or
+log in to `ghcr.io` from Container Manager.
+
+Prefer plain Docker? The same thing in one command:
 
 ```bash
 docker run --rm \
   -v /volume1:/volume1 \
   -v /volumeUSB1/takeout:/takeout \
+  -v /volume1/docker/t2s:/config:ro \
   -e T2S_SYNOLOGY_PASSWORD='...' \
-  t2s migrate --config /volume1/t2s.toml --apply
+  -e T2S_PASSWORD_MATEO='...' \
+  ghcr.io/mateomanolio/takeout-to-synology:latest \
+  pipeline --config /config/t2s.toml --apply --deep --albums --wait 300
 ```
 
-- Mount the folder that contains your working copy and the Synology photos
+Notes:
+
+- Mount the folder that contains your working copy and the Synology Photos
   folders.
 - Pass DSM passwords through environment variables, never inside the config
   file.
 - If you set `owner` in `[[users]]`, the container (running as root) will fix
   file ownership after copying, so Synology sees the files as belonging to the
   right user.
+- Running on the NAS is much faster than copying over SMB.
 
 ## Family setup (several accounts)
 
@@ -445,6 +555,7 @@ dsm_password_env = "T2S_PASSWORD_MATEO"
 | `t2s migrate --config <file> [--apply]` | Plan (`--apply` = copy) | Synology + working folder (motion cleanup) |
 | `t2s albums [--check] [--apply] [--wait N]` | Create/fill Synology albums | Synology albums (not files) |
 | `t2s verify --config <file> [--deep]` | Check receipt vs Synology vs source | No |
+| `t2s pipeline --config <file> [--apply] [--albums]` | The whole flow in order (for Docker/Container Manager) | Synology + working folder |
 | `t2s normalize --source <dir> [--apply]` | Write dates/GPS in place | Working folder |
 | `t2s version` | Show version | No |
 
@@ -465,7 +576,7 @@ dsm_password_env = "T2S_PASSWORD_MATEO"
 
 ## Project status
 
-The main migration flow is implemented and tested (142 automated tests, plus a
+The main migration flow is implemented and tested (146 automated tests, plus a
 real-data check of live photos). The Synology album API is unofficial: run
 `t2s albums --check` against your NAS before relying on it. The
 `mux` option (merging a missing video into its photo) is the main known gap.

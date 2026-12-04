@@ -5,7 +5,9 @@
 # Zona horaria para convertir el epoch UTC de los sidecars a hora local.
 tz = "America/Argentina/Buenos_Aires"
 
-# Layout de carpetas en el destino: "{yyyy}/{yyyy-MM}", "{yyyy}", "flat", "album".
+# Layout de carpetas en el destino: "{yyyy}/{yyyy-MM}", "{yyyy}/{MM}/{dd}",
+# "{yyyy}", "{album}", "flat".
+# Tokens: {yyyy} año, {yyyy-MM} año-mes, {mm}/{MM} mes, {dd}/{DD} día, {album}.
 folder_template = "{yyyy}/{yyyy-MM}"
 
 # detect: el JPG ya trae el video embebido, se archiva/purga el .MP4 suelto.
@@ -31,6 +33,7 @@ on_missing_dest = "warn"
 # usa cuando no se pasan --source/--dest.
 # [[users]]
 # name = "mateo"
+# zips = "/vol0/takeout-zips/mateo"       # opcional: lo usa `t2s pipeline`
 # takeout = "/vol0/takeout/mateo"
 # home = "/volume1/homes/mateo/Photos"
 # owner = "mateo"
@@ -39,6 +42,7 @@ on_missing_dest = "warn"
 
 # Conexión a DSM para la etapa `albums`. El espacio compartido usa este usuario
 # y la clave de T2S_SYNOLOGY_PASSWORD. Las claves NO van en el TOML.
+# URL: https://<IP-del-NAS>:5001 (recomendado) o http://<IP>:5000.
 # [synology]
 # url = "https://192.168.0.88:5001"
 # username = "admin"
