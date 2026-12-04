@@ -699,13 +699,19 @@ Future<int> _runPipeline(
     final zips = user.zips;
     if (zips == null || zips.isEmpty) continue;
     if (!Directory(zips).existsSync()) {
-      logger.warn('Zips de ${_userLabel(user)}: no existe $zips; se saltea.');
+      logger.warn('Zips de ${_userLabel(user)}: no existe $zips; se saltea. '
+          'Las rutas se leen DENTRO del contenedor: revisá los volúmenes de '
+          'compose.yaml.');
       continue;
     }
     final hasZips = Directory(zips).listSync().whereType<File>().any((file) =>
         p.extension(file.path).toLowerCase() == '.zip' &&
         !p.basename(file.path).startsWith('._'));
-    if (!hasZips) continue;
+    if (!hasZips) {
+      logger.warn('No hay archivos .zip en $zips (${_userLabel(user)}); '
+          'se saltea la ingesta.');
+      continue;
+    }
 
     logger.info('');
     logger
@@ -728,7 +734,8 @@ Future<int> _runPipeline(
   for (final user in config.users) {
     if (!Directory(user.takeout).existsSync()) {
       logger.warn('Sin staging para ${_userLabel(user)} (${user.takeout}): '
-          'se saltea. ¿Corriste la ingesta?');
+          'se saltea. ¿Corriste la ingesta? Las rutas se leen DENTRO del '
+          'contenedor: revisá los volúmenes de compose.yaml.');
       continue;
     }
     mappings.add(MigrationMapping(
@@ -740,7 +747,9 @@ Future<int> _runPipeline(
   }
   if (mappings.isEmpty) {
     throw const FormatException('No hay ningún staging existente. Revisá '
-        '"zips"/"takeout" en [[users]] o corré `t2s ingest`.');
+        '"zips"/"takeout" en [[users]]: son rutas DENTRO del contenedor, '
+        'tienen que estar montadas en compose.yaml (por ejemplo '
+        '- /volume2:/volume2).');
   }
 
   logger.info('');

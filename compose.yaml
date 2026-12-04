@@ -32,8 +32,13 @@ services:
       - /volume1/docker/t2s:/config:ro
       # Fotos del NAS: el config usa rutas reales /volume1/...
       - /volume1:/volume1
-      # Zips del Takeout: el config usa /takeout/<cuenta>.
+      # Zips del Takeout: pueden vivir en cualquier volumen del NAS.
+      # IMPORTANTE: las rutas de t2s.toml son las que se ven DENTRO del
+      # contenedor. Si tu config usa, por ejemplo, /volume3/homes/Mateo/Takeout
+      # y /volume2/Migracion, agregá esos volúmenes:
       - /volumeUSB1/takeout:/takeout
+      # - /volume3:/volume3
+      # - /volume2:/volume2
     command:
       - pipeline
       - --config
