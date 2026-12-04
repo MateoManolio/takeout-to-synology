@@ -13,6 +13,9 @@
 
 services:
   t2s:
+    # Imagen publicada para linux/amd64.
+    # En un NAS ARM: compilá localmente (`docker build -t t2s .` en la carpeta
+    # del repo) y cambiá esta línea por `image: t2s`.
     image: ghcr.io/mateomanolio/takeout-to-synology:latest
     container_name: t2s-migration
     restart: "no"

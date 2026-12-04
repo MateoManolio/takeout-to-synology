@@ -25,3 +25,10 @@ jobs:
         run: dart test
       - name: Compilar binario
         run: dart compile exe bin/t2s.dart -o /tmp/t2s
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build de la imagen (sin push)
+        run: docker build -t t2s:ci .

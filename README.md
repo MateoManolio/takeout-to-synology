@@ -82,7 +82,7 @@ cleanly is harder than it looks:
 - **A photo that ended up in another family member's personal space cannot be added to your personal albums** (Synology keeps personal spaces separate).
   The tool reports a warning and continues.
 - **Prebuilt binaries**: Linux x64, macOS Apple Silicon, Windows x64. On an
-  Intel Mac or ARM NAS, use Docker or build from source.
+  Intel Mac or ARM NAS, build the Docker image locally (or build from source).
 
 ## Before you start
 
@@ -125,7 +125,7 @@ Then:
 ### Option 2 — Docker (recommended when running on the NAS)
 
 The image includes the program **and** `exiftool`. It is built automatically
-for Linux x64 and ARM64:
+for **Linux x64**:
 
 ```bash
 docker pull ghcr.io/mateomanolio/takeout-to-synology:latest
@@ -135,7 +135,9 @@ docker run --rm ghcr.io/mateomanolio/takeout-to-synology:latest --version
 If the package is private, make it public in the repository's package settings
 (one time), or log in to GHCR first with a GitHub token.
 
-You can also build it yourself from a copy of the repository:
+On an **ARM NAS** (or if you prefer not to use the published image), build it
+locally — the Dockerfile uses the official Dart image, which is available for
+ARM too:
 
 ```bash
 git clone https://github.com/MateoManolio/takeout-to-synology.git

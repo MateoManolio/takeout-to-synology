@@ -15,14 +15,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
+
       - name: Login en GHCR
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Metadatos
         id: meta
         uses: docker/metadata-action@v5
@@ -31,11 +32,19 @@ jobs:
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=ref,event=tag
-      - name: Build y push (amd64 + arm64)
+
+      # La imagen se compila de forma nativa en amd64. En un NAS ARM, construir
+      # la imagen localmente con `docker build -t t2s .` (el Dockerfile usa la
+      # imagen oficial de Dart, disponible también para arm64).
+      - name: Build y push (linux/amd64)
         uses: docker/build-push-action@v6
         with:
           context: .
-          platforms: linux/amd64,linux/arm64
+          platforms: linux/amd64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+
+      - name: Verificar imagen publicada
+        if: github.ref == 'refs/heads/main'
+        run: docker run --rm ghcr.io/mateomanolio/takeout-to-synology:latest --version

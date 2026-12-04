@@ -7,11 +7,12 @@ WORKDIR /app
 COPY pubspec.yaml pubspec.lock ./
 RUN dart pub get
 
-COPY analysis_options.yaml ./
 COPY bin ./bin
 COPY lib ./lib
-RUN dart pub get --offline \
- && dart compile exe bin/t2s.dart -o /out/t2s
+
+# Ojo: `dart compile exe -o <ruta>` no crea carpetas. Se compila dentro de
+# /app (que existe) y desde ahí se copia al runtime.
+RUN dart compile exe bin/t2s.dart -o /app/t2s
 
 FROM debian:bookworm-slim
 
@@ -21,7 +22,7 @@ RUN apt-get update \
       libimage-exiftool-perl \
  && rm -rf /var/lib/apt/lists/*
 
-COPY --from=build /out/t2s /usr/local/bin/t2s
+COPY --from=build /app/t2s /usr/local/bin/t2s
 
 ENTRYPOINT ["t2s"]
 CMD ["--help"]
