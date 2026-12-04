@@ -1,0 +1,42 @@
+# Docker Compose para Synology Container Manager (Project).
+#
+# 1. Creá la carpeta /volume1/docker/t2s/ y copiá ahí tu t2s.toml
+#    (podés partir de examples/t2s.synology.toml).
+# 2. En Container Manager → Project → Create:
+#      - Project path: /volume1/docker/t2s
+#      - Source: Create docker-compose.yml (pegá este archivo)
+# 3. Ajustá los volúmenes de abajo a tus rutas reales y las variables de
+#    entorno del proyecto (contraseñas DSM).
+# 4. Iniciá el proyecto y mirá los logs: el contenedor corre una vez y termina.
+#    Para reanudar o reintentar (por ejemplo, cuando Synology terminó de
+#    indexar y querés crear los álbumes), volvé a iniciarlo: es idempotente.
+
+services:
+  t2s:
+    image: ghcr.io/mateomanolio/takeout-to-synology:latest
+    container_name: t2s-migration
+    restart: "no"
+    environment:
+      # Zona horaria del contenedor (logs). La de los metadatos va en t2s.toml.
+      TZ: ${TZ:-America/Argentina/Buenos_Aires}
+      # Contraseñas DSM (dejar vacías las que no se usen).
+      T2S_SYNOLOGY_PASSWORD: ${T2S_SYNOLOGY_PASSWORD:-}
+      T2S_SYNOLOGY_OTP: ${T2S_SYNOLOGY_OTP:-}
+      # Una variable por cuenta personal: T2S_PASSWORD_<NOMBRE>.
+      T2S_PASSWORD_MATEO: ${T2S_PASSWORD_MATEO:-}
+    volumes:
+      # Configuración (solo lectura).
+      - /volume1/docker/t2s:/config:ro
+      # Fotos del NAS: el config usa rutas reales /volume1/...
+      - /volume1:/volume1
+      # Zips del Takeout: el config usa /takeout/<cuenta>.
+      - /volumeUSB1/takeout:/takeout
+    command:
+      - pipeline
+      - --config
+      - /config/t2s.toml
+      - --apply
+      - --deep
+      - --albums
+      - --wait
+      - "300"

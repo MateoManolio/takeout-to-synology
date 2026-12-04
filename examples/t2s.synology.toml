@@ -1,0 +1,48 @@
+# Ejemplo de configuración para correr t2s dentro de Docker/Container Manager.
+# Copialo como /volume1/docker/t2s/t2s.toml y ajustá las rutas al contenedor.
+#
+# En el contenedor se montan:
+#   - /volume1            (fotos del NAS, mismas rutas que en el host)
+#   - /takeout/<cuenta>   (los .zip de cada cuenta)
+#   - /config             (este archivo)
+
+tz = "America/Argentina/Buenos_Aires"
+
+# Layout de carpetas dentro de la raíz de Photos del usuario.
+# Tokens: {yyyy} {yyyy-MM} {mm} {MM} {dd} {DD} {album}; "flat" = sin carpetas.
+# Ejemplos: "{yyyy}/{yyyy-MM}" → 2019/2019-07
+#           "{yyyy}/{MM}/{dd}" → 2019/07/14
+folder_template = "{yyyy}/{yyyy-MM}"
+
+motion_policy = "detect"
+duplicate_videos = "archive"
+on_missing_dest = "warn"
+
+# Espacio compartido y álbumes que van ahí (globs permitidos).
+# shared_root = "/volume1/photo"
+# shared_albums = ["Vacaciones*", "Navidad"]
+
+# Conexión a DSM para la etapa de álbumes.
+# URL: https://<IP-del-NAS>:5001 (recomendado) o http://<IP>:5000.
+# Si el certificado es self-signed, verify_tls = false.
+# [synology]
+# url = "https://192.168.0.88:5001"
+# username = "admin"
+# session = "webui"
+# verify_tls = false
+
+# Un bloque por cuenta de Google.
+[[users]]
+name = "mateo"
+# Carpeta con los .zip de esa cuenta (opcional; si existe, el pipeline los
+# descomprime solo).
+zips = "/takeout/mateo"
+# Carpeta de trabajo (staging). Debe ser escribible y con espacio.
+takeout = "/volume1/docker/t2s/staging/mateo"
+# Raíz personal de Synology Photos de esa cuenta.
+home = "/volume1/homes/mateo/Photos"
+# Owner de los archivos si el contenedor corre como root (opcional).
+# owner = "mateo"
+# Credenciales DSM del espacio personal (si no, T2S_PASSWORD_MATEO por env).
+# dsm_user = "mateo"
+# dsm_password_env = "T2S_PASSWORD_MATEO"
