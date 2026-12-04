@@ -184,6 +184,7 @@ t2s verify --config t2s.toml --deep --report verify.json
 | Fechas corridas unas horas | `tz` incorrecto o ausente | Corregir `tz` y volver a migrar las afectadas |
 | Videos duplicados del motion | Política `detect` con `keep` | Revisar `duplicate_videos` |
 | Motion no reproduce audio | Archivo o indexación | Reindexar; revisar que sea el JPG (no el MP4) |
+| Container Manager no muestra logs (`No such container`) | Bug de la UI con contenedores de proyecto | Abrir `<host>/docker/t2s/logs/pipeline.log` en File Station o usar `sudo docker logs` |
 
 ## Registro de la corrida
 

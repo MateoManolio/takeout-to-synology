@@ -449,16 +449,13 @@ a **Project** and just press Start:
 3. Set the environment variables (or provide a `.env` file next to the
    compose file): DSM passwords and, if needed, the OTP code.
 4. Adjust the volume paths in the YAML to your real folders (takeout, NAS).
-   **Important:** the paths inside `t2s.toml` are seen **inside the container**.
-   If your config uses `/volume3/homes/Mateo/Takeout` and
-   `/volume2/Migracion/mateo`, those host folders must be mounted at the same
-   paths in the compose file (`- /volume3:/volume3`, `- /volume2:/volume2`).
 5. Start the project and open its **logs**. It runs once and exits.
 
 The container runs:
 
 ```
-t2s pipeline --config /config/t2s.toml --apply --deep --albums --wait 300
+t2s pipeline --config /config/t2s.toml --log-file /logs/pipeline.log \
+  --apply --deep --albums --wait 300
 ```
 
 In order, it:
@@ -470,6 +467,14 @@ In order, it:
 
 **If it stops or says "not indexed":** start the project again. It resumes,
 does not duplicate anything, and albums are retried.
+
+**Logs:** Container Manager sometimes fails to open the Log tab for project
+containers (it shows `No such container` even though the container is running).
+The pipeline also writes everything to
+`/volume1/docker/t2s/logs/pipeline.log` — open that file in **File Station →
+Text Editor** to follow progress. It appends on every run, so you keep the full
+history. If you prefer the terminal: `sudo docker ps` and
+`sudo docker logs -f <container>`.
 
 **Image:** it is published automatically to
 `ghcr.io/mateomanolio/takeout-to-synology:latest` on every push to `main` and
@@ -550,9 +555,13 @@ dsm_password_env = "T2S_PASSWORD_MATEO"
 | `albums --check` returns `105` | That DSM user has no access to Synology Photos |
 | Dates are off by a few hours | Fix `tz` in the config and migrate those files again |
 | Two videos for one live photo | Check `motion_policy` / `duplicate_videos`; the extra video should be skipped/archived |
+| Container Manager says `No such container` when opening Logs | Known Container Manager UI bug for project containers; the container keeps working. Open `/volume1/docker/t2s/logs/pipeline.log` in File Station, or use `sudo docker logs -f <name>` |
 | Docker build fails on an ARM NAS | `dart:stable` supports ARM; build the image directly on the NAS |
 
 ## Command reference
+
+All commands accept a global `--log-file <path>` option that duplicates the
+output to a file (useful for Docker/Container Manager and long runs).
 
 | Command | What it does | Changes files? |
 |---|---|---|
@@ -582,7 +591,7 @@ dsm_password_env = "T2S_PASSWORD_MATEO"
 
 ## Project status
 
-The main migration flow is implemented and tested (146 automated tests, plus a
+The main migration flow is implemented and tested (149 automated tests, plus a
 real-data check of live photos). The Synology album API is unofficial: run
 `t2s albums --check` against your NAS before relying on it. The
 `mux` option (merging a missing video into its photo) is the main known gap.

@@ -45,6 +45,7 @@ Future<int> runCli(List<String> args) async {
   final logger = Logger(
     quiet: _flag(results, command, 'quiet'),
     verbose: _flag(results, command, 'verbose'),
+    logFile: _option(results, command, 'log-file'),
   );
   final configPath = _option(results, command, 'config');
 
@@ -699,19 +700,13 @@ Future<int> _runPipeline(
     final zips = user.zips;
     if (zips == null || zips.isEmpty) continue;
     if (!Directory(zips).existsSync()) {
-      logger.warn('Zips de ${_userLabel(user)}: no existe $zips; se saltea. '
-          'Las rutas se leen DENTRO del contenedor: revisá los volúmenes de '
-          'compose.yaml.');
+      logger.warn('Zips de ${_userLabel(user)}: no existe $zips; se saltea.');
       continue;
     }
     final hasZips = Directory(zips).listSync().whereType<File>().any((file) =>
         p.extension(file.path).toLowerCase() == '.zip' &&
         !p.basename(file.path).startsWith('._'));
-    if (!hasZips) {
-      logger.warn('No hay archivos .zip en $zips (${_userLabel(user)}); '
-          'se saltea la ingesta.');
-      continue;
-    }
+    if (!hasZips) continue;
 
     logger.info('');
     logger
@@ -734,8 +729,7 @@ Future<int> _runPipeline(
   for (final user in config.users) {
     if (!Directory(user.takeout).existsSync()) {
       logger.warn('Sin staging para ${_userLabel(user)} (${user.takeout}): '
-          'se saltea. ¿Corriste la ingesta? Las rutas se leen DENTRO del '
-          'contenedor: revisá los volúmenes de compose.yaml.');
+          'se saltea. ¿Corriste la ingesta?');
       continue;
     }
     mappings.add(MigrationMapping(
@@ -747,9 +741,7 @@ Future<int> _runPipeline(
   }
   if (mappings.isEmpty) {
     throw const FormatException('No hay ningún staging existente. Revisá '
-        '"zips"/"takeout" en [[users]]: son rutas DENTRO del contenedor, '
-        'tienen que estar montadas en compose.yaml (por ejemplo '
-        '- /volume2:/volume2).');
+        '"zips"/"takeout" en [[users]] o corré `t2s ingest`.');
   }
 
   logger.info('');
@@ -962,6 +954,8 @@ ArgParser _commandParser() {
 void _addGlobalOptions(ArgParser parser) {
   parser
     ..addOption('config', abbr: 'c', help: 'Ruta del archivo t2s.toml')
+    ..addOption('log-file',
+        help: 'Duplicar la salida en este archivo (útil en Docker)')
     ..addFlag('verbose', abbr: 'v', negatable: false, help: 'Salida detallada')
     ..addFlag('quiet',
         abbr: 'q', negatable: false, help: 'Solo warnings y errores')
@@ -1041,6 +1035,7 @@ Opciones de pipeline:
 
 Opciones globales (antes o después del comando):
   -c, --config <ruta>   Archivo de configuración TOML (default: ./t2s.toml)
+      --log-file <ruta> Duplicar la salida en un archivo (útil en Docker)
   -v, --verbose         Salida detallada
   -q, --quiet           Solo warnings y errores
   -h, --help            Muestra esta ayuda
