@@ -59,6 +59,9 @@ cleanly is harder than it looks:
 - **Synology must finish indexing before albums can be filled.** If a photo is
   not indexed yet, the tool reports it as "not indexed" and you can retry with
   `--wait 300`.
+- **Shared Space albums are not available through the API** on current DSM
+  versions. Photos routed to `shared_root` stay organized in date folders;
+  `t2s albums` reports this as a warning. Personal albums are created normally.
 - **Each personal Synology space needs its own DSM login.** An administrator
   cannot add photos to another person's *personal* albums (Synology limitation).
 - **Merging a missing video into a photo is not implemented yet** (the `mux`
@@ -372,6 +375,11 @@ t2s albums --apply --wait 300
 the matching photos to them. Albums in Synology are not folders; they live in
 Synology's database, which is why the tool uses the API.
 
+- **Personal albums** are created and filled with
+  `SYNO.Foto.Browse.NormalAlbum`.
+- **The Shared Space does not expose albums through the API** on current DSM
+  versions: photos routed to `shared_root` stay in their date folders, and the
+  command prints a warning for that space. Personal albums are unaffected.
 - `--check` only logs in and reads. If something is wrong with credentials or
   the DSM version, you'll see it here.
 - `--wait 300` waits up to 5 minutes for Synology to index photos that are not

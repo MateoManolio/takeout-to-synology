@@ -142,6 +142,9 @@ Antes de configurar credenciales, tené en cuenta:
 
 - [ ] Esperar a que Synology termine de indexar (las fotos se ven en la app).
       Si no aparecen, forzar reindexado desde Synology Photos.
+- [ ] Recordar que Synology **no expone álbumes del espacio compartido por
+      API**: esas fotos quedan en carpetas por fecha (el comando lo avisa). Los
+      álbumes personales sí se crean.
 - [ ] `t2s albums --check` → todas las cuentas responden OK.
 - [ ] `t2s albums` (dry-run) → "se crearía" / "existente" y fotos matcheadas.
 - [ ] `t2s albums --apply --wait 300`.

@@ -28,6 +28,7 @@ rutas configurables, políticas intercambiables y degradación elegante cuando a
 | D10 | **Credenciales por espacio** | Cada espacio personal se administra con su propio usuario DSM (`dsm_user` + `dsm_password_env`); el compartido con `[synology].username`. Si falta una contraseña o falla un login, ese espacio se saltea y el resto sigue. La API es no oficial y se valida con `albums --check`. |
 | D11 | **Verificación** | El import registra `sourceRoot`, `destSize` y `destSha256` en el manifiesto. `verify` chequea existencia y tamaño (rápido) y hash (`--deep`), más la cobertura del origen contra `src`/`occurrences`. Las líneas `error` se consideran resueltas si el mismo `src` se importó después (el manifiesto es append-only). |
 | D12 | **Modo pipeline y Container Manager** | `t2s pipeline` encadena ingest (por `zips` de cada cuenta) → migrate → verify → albums. La imagen se publica en GHCR (amd64/arm64) y hay un `compose.yaml` listo para Synology Container Manager: el contenedor corre una vez y, al reiniciarlo, retoma sin duplicar. |
+| D13 | **Álbumes: API real y espacios** | Listar/crear/llenar usa `SYNO.Foto.Browse.Album` y `SYNO.Foto.Browse.NormalAlbum`; las respuestas traen `data.list`. El espacio compartido no expone API de álbumes (solo carpetas): `albums` avisa y deja esas fotos en carpetas por fecha. |
 
 ## 3. Duplicados y lugar común
 

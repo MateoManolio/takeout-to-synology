@@ -21,11 +21,28 @@ vez y reintenta.
 
 | Acción | Espacio personal | Espacio compartido |
 |---|---|---|
-| Listar álbumes | `SYNO.Foto.Browse.Album` (`list`) | `SYNO.FotoTeam.Browse.Album` |
-| Crear álbum | `SYNO.Foto.Album` (`create`, `name`) | `SYNO.FotoTeam.Album` |
-| Agregar fotos | `SYNO.Foto.Album` (`add_item`, `id`, `item=[ids]` JSON) | `SYNO.FotoTeam.Album` |
-| Listar carpetas | `SYNO.Foto.Browse.Folder` (`list`, `id`) | `SYNO.FotoTeam.Browse.Folder` |
+| Listar álbumes | `SYNO.Foto.Browse.Album` (`list`) | **No disponible** (ver abajo) |
+| Crear álbum | `SYNO.Foto.Browse.NormalAlbum` (`create`, `name`) | **No disponible** |
+| Agregar fotos | `SYNO.Foto.Browse.NormalAlbum` (`add_item`, `id`, `item=[ids]` JSON) | **No disponible** |
+| Listar carpetas | `SYNO.Foto.Browse.Folder` (`list`, `id`) | `SYNO.FotoTeam.Browse.Folder` (`list_parents` en la raíz, `list` con `id`) |
 | Listar fotos | `SYNO.Foto.Browse.Item` (`list`, `folder_id`) | `SYNO.FotoTeam.Browse.Item` |
+
+Notas importantes relevadas contra DSM 7.2:
+
+- Las respuestas de `list` vienen en **`data.list`** (no en `data.albums`,
+  `data.folders` ni `data.items`).
+- `SYNO.Foto.Browse.Album` lista álbumes normales **y condicionales**
+  (`type: "normal"` / `"condition"`). El cliente solo usa los normales.
+- **Crear y llenar** álbumes se hace con `SYNO.Foto.Browse.NormalAlbum`
+  (métodos `create` y `add_item`). No existe `SYNO.Foto.Album`.
+- **El espacio compartido no expone álbumes por API** en esta versión:
+  `SYNO.FotoTeam.*` tiene carpetas e ítems, pero ningún `Browse.Album` ni
+  `NormalAlbum`. `t2s albums` avisa y deja esas fotos en carpetas. Si una
+  versión futura de DSM agrega la API, se puede adaptar en
+  `lib/src/synology/client.dart`.
+- Los nombres de carpeta que devuelve `Browse.Folder` incluyen la ruta
+  (`/2019/2019-07`); el cliente compara la ruta completa y, como respaldo, el
+  último segmento.
 
 Todas las llamadas van por `POST /webapi/entry.cgi` como
 `application/x-www-form-urlencoded`. El cliente prueba las versiones 1 y 2 de
@@ -70,6 +87,9 @@ Chequeos útiles:
 
 ## Limitaciones conocidas
 
+- **Álbumes personales**: `t2s albums` los crea con `SYNO.Foto.Browse.NormalAlbum`.
+  El **espacio compartido no expone álbumes por API**: esas fotos quedan
+  organizadas en carpetas por fecha y el comando lo informa con un aviso.
 - **Indexación**: `albums` solo puede agregar fotos que Synology ya indexó. Las
   que faltan se reportan como "sin indexar"; reintentar con `--wait 300`.
 - **Permisos**: el usuario debe tener acceso a Synology Photos; para el espacio
