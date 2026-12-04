@@ -83,13 +83,17 @@ class T2sConfig {
     this.synology = const SynologyConfig(),
   });
 
-  /// Carga la configuración desde [path], o desde `./t2s.toml` si existe, y
-  /// superpone las variables de entorno de [env].
+  /// Carga la configuración desde [path], o desde `./t2s.toml` si existe y
+  /// [autoDiscover] es true, y superpone las variables de entorno de [env].
   ///
   /// Lanza [FormatException] si el archivo no existe o hay valores inválidos.
-  static T2sConfig load({String? path, Map<String, String>? env}) {
+  static T2sConfig load({
+    String? path,
+    Map<String, String>? env,
+    bool autoDiscover = true,
+  }) {
     final environment = env ?? Platform.environment;
-    final file = _resolveFile(path);
+    final file = _resolveFile(path, autoDiscover);
     final table = file == null ? const <String, Object?>{} : _parse(file);
 
     String? envOr(String envKey, String? fileValue) =>
@@ -163,7 +167,7 @@ class T2sConfig {
     }
   }
 
-  static File? _resolveFile(String? path) {
+  static File? _resolveFile(String? path, bool autoDiscover) {
     if (path != null) {
       final file = File(path);
       if (!file.existsSync()) {
@@ -171,6 +175,7 @@ class T2sConfig {
       }
       return file;
     }
+    if (!autoDiscover) return null;
     final defaultFile = File('t2s.toml');
     return defaultFile.existsSync() ? defaultFile : null;
   }

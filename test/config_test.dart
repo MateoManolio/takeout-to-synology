@@ -6,7 +6,7 @@ import 'package:test/test.dart';
 void main() {
   group('T2sConfig.load', () {
     test('usa defaults sin archivo ni entorno', () {
-      final config = T2sConfig.load(env: {});
+      final config = T2sConfig.load(env: {}, autoDiscover: false);
       expect(config.motionPolicy, 'detect');
       expect(config.duplicateVideos, 'archive');
       expect(config.onMissingDest, 'warn');
