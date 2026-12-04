@@ -93,7 +93,6 @@ void main() {
           'GPSLatitudeRef',
           'GPSLongitudeRef',
           'ImageDescription',
-          'FileModifyDate',
         ]);
         // 12:00Z en Buenos Aires (UTC-3) es 09:00 local.
         expect(tags['DateTimeOriginal'], '2020:01:01 09:00:00');
@@ -101,7 +100,9 @@ void main() {
         expect(tags['GPSLatitudeRef'], 'South');
         expect(tags['GPSLongitudeRef'], 'West');
         expect(tags['ImageDescription'], 'Playa');
-        expect(tags['FileModifyDate'], '2020:01:01 09:00:00-03:00');
+        // El mtime es un instante: se compara como UTC para no depender de la
+        // zona horaria de la máquina que corre los tests.
+        expect(photo.statSync().modified.toUtc(), DateTime.utc(2020, 1, 1, 12));
       });
 
       test('escribe QuickTime con el instante UTC en videos', () async {
