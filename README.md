@@ -449,6 +449,10 @@ a **Project** and just press Start:
 3. Set the environment variables (or provide a `.env` file next to the
    compose file): DSM passwords and, if needed, the OTP code.
 4. Adjust the volume paths in the YAML to your real folders (takeout, NAS).
+   **Important:** the paths inside `t2s.toml` are seen **inside the container**.
+   If your config uses `/volume3/homes/Mateo/Takeout` and
+   `/volume2/Migracion/mateo`, those host folders must be mounted at the same
+   paths in the compose file (`- /volume3:/volume3`, `- /volume2:/volume2`).
 5. Start the project and open its **logs**. It runs once and exits.
 
 The container runs:
