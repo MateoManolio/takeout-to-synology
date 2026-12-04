@@ -468,6 +468,46 @@ void main() {
       });
     },
   );
+
+  group(
+    'archivos corruptos',
+    skip: _exiftoolAvailable ? false : 'exiftool no disponible',
+    () {
+      test('un JPEG truncado no aborta la migración', () async {
+        final corrupt = File(p.join(staging.path, 'Takeout', 'Google Photos',
+            'Photos from 2019', '20230110_202241.jpg'));
+        final bytes =
+            File('fixtures-synth/normalize/photo.jpg').readAsBytesSync();
+        // Cortamos el JPEG a la mitad: exiftool lo rechaza como corrupto.
+        corrupt.writeAsBytesSync(bytes.sublist(0, 100));
+
+        final first = await run(
+          source: staging.path,
+          dest: dest.path,
+          apply: true,
+          normalize: true,
+        );
+
+        expect(first.errors, 0);
+        expect(first.imported, 7);
+        expect(first.normalizeErrors, 1);
+        final copied =
+            File(p.join(dest.path, '2023', '2023-01', '20230110_202241.jpg'));
+        expect(copied.existsSync(), isTrue);
+
+        // La segunda corrida la registra como existente y termina sin errores.
+        final second = await run(
+          source: staging.path,
+          dest: dest.path,
+          apply: true,
+          normalize: true,
+        );
+        expect(second.errors, 0);
+        expect(second.imported, 0);
+        expect(second.skippedExisting, 7);
+      });
+    },
+  );
 }
 
 void _copyTree(Directory source, Directory target) {

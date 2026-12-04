@@ -150,7 +150,7 @@ Future<NormalizeResult> normalizeDirectory({
           modifiedMs: stat.modified.millisecondsSinceEpoch,
         );
         written++;
-      } on Exception catch (error) {
+      } on Object catch (error) {
         errorMessages.add('${task.media.relPath}: $error');
       }
       processed++;

@@ -17,8 +17,10 @@ class ImportStats {
   int skippedDuplicate = 0;
   int motionSkipped = 0;
   int errors = 0;
+  int normalizeErrors = 0;
   int bytesCopied = 0;
   final List<String> errorMessages = [];
+  final List<String> normalizeWarnings = [];
   final List<String> samples = [];
   Duration elapsed = Duration.zero;
 }
@@ -118,7 +120,7 @@ Future<ImportStats> importPlan({
             normalize: normalize,
           );
         }
-      } on Exception catch (error) {
+      } on Object catch (error) {
         stats.errors++;
         final message = '${item.media.relPath}: $error';
         stats.errorMessages.add(message);
@@ -284,7 +286,7 @@ Future<void> _importOne({
     target = File(p.join(item.destRoot, item.targetRel));
   }
 
-  await _copyAndNormalize(item, normalize: normalize);
+  final normalizeError = await _copyAndNormalize(item, normalize: normalize);
   final destStat = target.statSync();
   final destHash = await sha256File(target);
   final entry = _entry(
@@ -295,17 +297,27 @@ Future<void> _importOne({
     destRel: item.targetRel,
     destSize: destStat.size,
     destSha256: destHash,
+    error: normalizeError,
   );
   manifest.append(entry);
   registry.register(entry);
   stats.imported++;
   stats.bytesCopied += item.size;
+  if (normalizeError != null) {
+    stats.normalizeErrors++;
+    stats.normalizeWarnings.add('${item.media.relPath}: $normalizeError');
+  }
   if (stats.samples.length < 5) {
     stats.samples.add('${item.media.relPath} → ${target.path}');
   }
 }
 
-Future<void> _copyAndNormalize(
+/// Copia el archivo y, si [normalize], escribe EXIF/QuickTime.
+///
+/// Devuelve el error de exiftool si el archivo no se pudo normalizar (por
+/// ejemplo, un JPEG corrupto). El archivo **igual queda copiado**: un solo
+/// archivo con problemas no debe abortar la migración.
+Future<String?> _copyAndNormalize(
   PlannedMedia item, {
   required bool normalize,
 }) async {
@@ -318,16 +330,22 @@ Future<void> _copyAndNormalize(
   source.copySync(part.path);
   part.renameSync(targetPath);
 
+  String? normalizeError;
   if (normalize) {
-    await runExiftool(buildMetadataArgs(
-      path: targetPath,
-      isVideo: item.isVideo,
-      clock: item.clock,
-      geo: item.sidecar?.geo,
-      description: item.sidecar?.description,
-    ));
+    try {
+      await runExiftool(buildMetadataArgs(
+        path: targetPath,
+        isVideo: item.isVideo,
+        clock: item.clock,
+        geo: item.sidecar?.geo,
+        description: item.sidecar?.description,
+      ));
+    } on Object catch (error) {
+      normalizeError = '$error';
+    }
   }
   target.setLastModifiedSync(item.clock.instantUtc.toLocal());
+  return normalizeError;
 }
 
 ManifestEntry _entry(

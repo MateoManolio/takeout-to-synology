@@ -305,9 +305,16 @@ Future<int> _runMigrate(
       logger.info('  (cuenta salteada)');
       continue;
     }
+    final metadataWarning = stats.normalizeErrors > 0
+        ? ' · Sin metadatos: ${stats.normalizeErrors}'
+        : '';
     logger.info('  Importar: ${stats.imported} · Ya existen: '
         '${stats.skippedExisting} · Duplicadas: ${stats.skippedDuplicate} · '
-        'Motion suelto: ${stats.motionSkipped} · Errores: ${stats.errors}');
+        'Motion suelto: ${stats.motionSkipped} · Errores: ${stats.errors}'
+        '$metadataWarning');
+    for (final warning in stats.normalizeWarnings.take(5)) {
+      logger.warn('  sin metadatos: $warning');
+    }
     if (!apply) {
       for (final sample in stats.samples) {
         logger.info('  $sample');
@@ -769,12 +776,18 @@ Future<int> _runPipeline(
     concurrency: concurrency,
     logger: logger,
   );
+  final metadataWarning = migrateResult.normalizeErrors > 0
+      ? ' · ${migrateResult.normalizeErrors} sin metadatos'
+      : '';
   logger.info('Migración: ${migrateResult.imported} importadas · '
       '${migrateResult.skippedExisting} ya existían · '
       '${migrateResult.skippedDuplicate} duplicadas · '
       '${migrateResult.motionSkipped} motion sueltos · '
-      '${migrateResult.errors} errores · '
+      '${migrateResult.errors} errores$metadataWarning · '
       '${humanBytes(migrateResult.bytesCopied)}');
+  for (final warning in migrateResult.normalizeWarnings.take(5)) {
+    logger.warn('  sin metadatos: $warning');
+  }
   if (migrateResult.errors > 0) exitCode = 2;
 
   // 3. Verificación (si hay manifiestos de corridas anteriores o de esta).

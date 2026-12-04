@@ -240,7 +240,7 @@ Future<AlbumsRunResult> runAlbums({
         warnings: warnings,
         error: null,
       ));
-    } on Exception catch (error) {
+    } on Object catch (error) {
       results.add(SpaceRunResult(
         space: space,
         albums: const [],

@@ -61,6 +61,11 @@ class MigrateResult {
       0, (sum, result) => sum + (result.stats?.motionSkipped ?? 0));
   int get errors =>
       mappings.fold(0, (sum, result) => sum + (result.stats?.errors ?? 0));
+  int get normalizeErrors => mappings.fold(
+      0, (sum, result) => sum + (result.stats?.normalizeErrors ?? 0));
+  List<String> get normalizeWarnings => [
+        for (final mapping in mappings) ...?mapping.stats?.normalizeWarnings,
+      ];
   int get bytesCopied =>
       mappings.fold(0, (sum, result) => sum + (result.stats?.bytesCopied ?? 0));
   List<String> get errorMessages => [
