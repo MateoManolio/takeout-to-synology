@@ -225,6 +225,20 @@ Future<AlbumsRunResult> runAlbums({
   for (final space in spaces) {
     final plan = buildSpaceAlbumsPlan(space);
     final warnings = [...plan.warnings];
+
+    if (space.shared) {
+      warnings.add('Synology Photos no expone álbumes para el espacio '
+          'compartido en esta versión de DSM; las fotos quedan organizadas '
+          'por carpetas en ${space.root}.');
+      results.add(SpaceRunResult(
+        space: space,
+        albums: const [],
+        warnings: warnings,
+        error: null,
+      ));
+      continue;
+    }
+
     final client = factory(baseUri);
     try {
       await client.login(space.credentials);

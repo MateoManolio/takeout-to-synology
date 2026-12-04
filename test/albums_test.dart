@@ -21,6 +21,10 @@ class FakeNas {
     'personal': {},
     'shared': {},
   };
+  final Map<String, Map<int, String>> folderPaths = {
+    'personal': {0: ''},
+    'shared': {0: ''},
+  };
   final List<({String space, int albumId, List<int> ids})> added = [];
   int _next = 1000;
 
@@ -37,17 +41,21 @@ class FakeNas {
     final method = body['method'] ?? '';
     final space = api.startsWith('SYNO.FotoTeam') ? 'shared' : 'personal';
 
-    if (api.endsWith('Browse.Album') && method == 'list') {
+    if (api == 'SYNO.Foto.Browse.Album' && method == 'list') {
       final list = albumIds[space]!
           .entries
-          .map((entry) => {'id': entry.value, 'name': entry.key})
+          .map((entry) => {
+                'id': entry.value,
+                'name': entry.key,
+                'type': 'normal',
+              })
           .toList();
       return {
         'success': true,
-        'data': {'albums': _page(list, body)}
+        'data': {'list': _page(list, body)}
       };
     }
-    if (api.endsWith('Album') && method == 'create') {
+    if (api == 'SYNO.Foto.Browse.NormalAlbum' && method == 'create') {
       final name = body['name']!;
       final id = _next++;
       albumIds[space]![name] = id;
@@ -58,35 +66,60 @@ class FakeNas {
         },
       };
     }
-    if (api.endsWith('Browse.Folder') && method == 'list') {
-      final parent = int.tryParse(body['id'] ?? '') ?? 0;
-      final list = (folders[space]![parent] ?? {})
-          .entries
-          .map((entry) => {'id': entry.value, 'name': entry.key})
-          .toList();
-      return {
-        'success': true,
-        'data': {'folders': _page(list, body)}
-      };
-    }
-    if (api.endsWith('Browse.Item') && method == 'list') {
-      final folder = int.parse(body['folder_id']!);
-      final list = photos[space]![folder] ?? const [];
-      return {
-        'success': true,
-        'data': {'items': _page(list, body)}
-      };
-    }
-    if (api.endsWith('Album') && method == 'add_item') {
+    if (api == 'SYNO.Foto.Browse.NormalAlbum' && method == 'add_item') {
       final id = int.parse(body['id']!);
       final ids = (jsonDecode(body['item']!) as List).cast<int>();
       added.add((space: space, albumId: id, ids: ids));
       return {'success': true, 'data': <String, dynamic>{}};
     }
+    if (api.endsWith('Browse.Folder')) {
+      if (method == 'list_parents') {
+        final children = folders[space]![0] ?? {};
+        final items = [
+          {'id': 1, 'name': '/'},
+          for (final entry in children.entries)
+            _folder(space, 0, entry.key, entry.value),
+        ];
+        return {
+          'success': true,
+          'data': {'list': items}
+        };
+      }
+      final parent = int.tryParse(body['id'] ?? '') ?? 0;
+      final children = folders[space]![parent] ?? {};
+      final items = [
+        for (final entry in children.entries)
+          _folder(space, parent, entry.key, entry.value),
+      ];
+      return {
+        'success': true,
+        'data': {'list': _page(items, body)}
+      };
+    }
+    if (api.endsWith('Browse.Item') && method == 'list') {
+      final folder = int.parse(body['folder_id']!);
+      final items = photos[space]![folder] ?? const [];
+      return {
+        'success': true,
+        'data': {'list': _page(items, body)}
+      };
+    }
     return {
       'success': false,
       'error': {'code': 103},
     };
+  }
+
+  Map<String, Object?> _folder(
+    String space,
+    int parent,
+    String name,
+    int id,
+  ) {
+    final prefix = folderPaths[space]![parent] ?? '';
+    final full = prefix.isEmpty ? '/$name' : '$prefix/$name';
+    folderPaths[space]![id] = full;
+    return {'id': id, 'name': full};
   }
 
   List<Map<String, Object?>> _page(
@@ -107,7 +140,7 @@ void main() {
 
   setUp(() {
     temp = Directory.systemTemp.createTempSync('t2s-albums-');
-    personalRoot = p.join(temp.path, 'home', 'mateo', 'Photos');
+    personalRoot = p.join(temp.path, 'home', 'Mateo', 'Photos');
     sharedRoot = p.join(temp.path, 'photo');
     Directory(personalRoot).createSync(recursive: true);
     Directory(sharedRoot).createSync(recursive: true);
@@ -122,7 +155,7 @@ void main() {
         root: personalRoot,
         shared: false,
         credentials:
-            const SynologyCredentials(username: 'mateo', password: 'p'),
+            const SynologyCredentials(username: 'Mateo', password: 'p'),
       );
 
   SynologySpace sharedSpace() => SynologySpace(
@@ -293,23 +326,15 @@ void main() {
     expect(nas.added.expand((call) => call.ids).toSet(), {501, 502});
   });
 
-  test('espacio compartido: usa FotoTeam, reutiliza álbum y deduplica',
+  test('el espacio compartido se informa como no soportado para álbumes',
       () async {
-    nas.albumIds['shared']!['Familia'] = 9000;
     writeManifest(sharedRoot, [
       entryJson(
         root: sharedRoot,
-        src: 's1',
+        src: 's',
         dest: '2019/2019-07/IMG_4.jpg',
         albums: ['Familia'],
         destSize: 120,
-      ),
-      entryJson(
-        root: sharedRoot,
-        src: 's2',
-        action: 'skipped-duplicate',
-        duplicateOf: p.join(sharedRoot, '2019/2019-07/IMG_4.jpg'),
-        albums: ['Familia'],
       ),
     ]);
     seedNas();
@@ -325,11 +350,15 @@ void main() {
       clientFactory: clientFor(nas),
     );
 
+    expect(result.errors, 0);
     expect(result.created, 0);
-    expect(result.added, 1);
-    expect(nas.added.single.space, 'shared');
-    expect(nas.added.single.albumId, 9000);
-    expect(nas.added.single.ids, [601]);
+    expect(result.added, 0);
+    expect(result.spaces.single.albums, isEmpty);
+    expect(
+      result.spaces.single.warnings.join(' '),
+      contains('espacio compartido'),
+    );
+    expect(nas.added, isEmpty);
   });
 
   test('espera la indexación cuando el archivo todavía no aparece', () async {
@@ -347,8 +376,8 @@ void main() {
     final uri = Uri.parse('http://nas.local:5000');
 
     final transport = FakeTransport((uri, body, headers) async {
-      final isItemList = (body['api'] ?? '').endsWith('Browse.Item') &&
-          body['method'] == 'list';
+      final isItemList =
+          body['api']!.endsWith('Browse.Item') && body['method'] == 'list';
       if (isItemList) {
         itemCalls++;
         if (itemCalls >= 2) {

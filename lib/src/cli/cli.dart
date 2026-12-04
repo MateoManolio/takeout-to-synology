@@ -474,10 +474,18 @@ Future<int> _runAlbums(
       final label = space.shared ? 'compartido' : 'personal';
       try {
         await client.login(space.credentials);
-        final albums = await client.listAlbums(shared: space.shared);
         final folders = await client.listFolders(shared: space.shared);
-        logger.info('[$label] ${space.root} (${space.credentials.username}) '
-            '— OK: ${albums.length} álbumes, ${folders.length} carpetas raíz');
+        if (space.shared) {
+          logger.info('[$label] ${space.root} (${space.credentials.username}) '
+              '— OK: ${folders.length} carpetas raíz '
+              '(los álbumes del espacio compartido no están disponibles '
+              'por API en esta versión de DSM)');
+        } else {
+          final albums = await client.listAlbums();
+          logger.info('[$label] ${space.root} '
+              '(${space.credentials.username}) — OK: ${albums.length} '
+              'álbumes, ${folders.length} carpetas raíz');
+        }
       } on Exception catch (error) {
         failures++;
         logger.error('[$label] ${space.root}: $error');

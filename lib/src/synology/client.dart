@@ -233,34 +233,54 @@ class SynologyClient {
     bool shared = false,
     int pageSize = 100,
   }) async {
-    final api =
-        shared ? 'SYNO.FotoTeam.Browse.Album' : 'SYNO.Foto.Browse.Album';
-    final items =
-        await _listPaged(api, 'list', 'albums', const {}, pageSize: pageSize);
+    if (shared) {
+      throw UnsupportedError('Synology Photos no expone álbumes para el '
+          'espacio compartido en esta versión de DSM');
+    }
+    final items = await _listPaged(
+      'SYNO.Foto.Browse.Album',
+      'list',
+      'list',
+      const {},
+      pageSize: pageSize,
+    );
     return [
       for (final item in items)
-        if (item['id'] is int && item['name'] is String)
+        if (item['id'] is int &&
+            item['name'] is String &&
+            (item['type'] == null || item['type'] == 'normal'))
           SynologyAlbum(id: item['id'] as int, name: item['name'] as String),
     ];
   }
 
   Future<SynologyAlbum> createAlbum(String name, {bool shared = false}) async {
-    final api = shared ? 'SYNO.FotoTeam.Album' : 'SYNO.Foto.Album';
-    final data = await _callAnyVersion(api, 'create', params: {'name': name});
+    if (shared) {
+      throw UnsupportedError('Synology Photos no expone álbumes para el '
+          'espacio compartido en esta versión de DSM');
+    }
+    final data = await _callAnyVersion(
+      'SYNO.Foto.Browse.NormalAlbum',
+      'create',
+      params: {'name': name},
+    );
     final album = data['album'];
-    if (album is Map<String, dynamic> &&
-        album['id'] is int &&
-        album['name'] is String) {
-      return SynologyAlbum(
-        id: album['id'] as int,
-        name: album['name'] as String,
+    int? id;
+    String? albumName;
+    if (album is Map<String, dynamic> && album['id'] is int) {
+      id = album['id'] as int;
+      final value = album['name'];
+      if (value is String) albumName = value;
+    } else if (data['id'] is int) {
+      id = data['id'] as int;
+    }
+    if (id == null) {
+      throw const SynologyApiException(
+        api: 'SYNO.Foto.Browse.NormalAlbum',
+        method: 'create',
+        message: 'La respuesta no trae el álbum creado',
       );
     }
-    throw SynologyApiException(
-      api: api,
-      method: 'create',
-      message: 'La respuesta no trae el álbum creado',
-    );
+    return SynologyAlbum(id: id, name: albumName ?? name);
   }
 
   /// Lista carpetas hijas. `parentId == null` lista la raíz del espacio.
@@ -271,13 +291,23 @@ class SynologyClient {
   }) async {
     final api =
         shared ? 'SYNO.FotoTeam.Browse.Folder' : 'SYNO.Foto.Browse.Folder';
-    final items = await _listPaged(
-      api,
-      'list',
-      'folders',
-      {if (parentId != null) 'id': '$parentId'},
-      pageSize: pageSize,
-    );
+    List<Map<String, dynamic>> items;
+    if (shared && parentId == null) {
+      // En el espacio compartido la raíz se lista con list_parents.
+      final data = await _callAnyVersion(api, 'list_parents');
+      final raw = data['list'];
+      items = raw is List
+          ? raw.whereType<Map<String, dynamic>>().toList()
+          : <Map<String, dynamic>>[];
+    } else {
+      items = await _listPaged(
+        api,
+        'list',
+        'list',
+        {if (parentId != null) 'id': '$parentId'},
+        pageSize: pageSize,
+      );
+    }
     return [
       for (final item in items)
         if (item['id'] is int && item['name'] is String)
@@ -292,18 +322,27 @@ class SynologyClient {
     bool shared = false,
   }) async {
     var current = 0;
+    final visited = <String>[];
     for (final segment in segments) {
-      final folders = await listFolders(
+      visited.add(segment);
+      final expectedPath = '/${visited.join('/')}';
+      var folders = await listFolders(
         parentId: current == 0 ? null : current,
         shared: shared,
       );
+      // En el espacio compartido, si la raíz no devolvió la carpeta, el
+      // listado con id=1 suele ser el nivel superior de /photo.
+      if (folders.isEmpty && current == 0 && shared) {
+        folders = await listFolders(parentId: 1, shared: shared);
+      }
       SynologyFolder? found;
       for (final folder in folders) {
-        if (folder.name == segment) {
+        if (folder.name == expectedPath) {
           found = folder;
           break;
         }
       }
+      found ??= _folderByLeaf(folders, segment);
       if (found == null) {
         throw SynologyApiException(
           api: shared
@@ -319,6 +358,17 @@ class SynologyClient {
     return current;
   }
 
+  static SynologyFolder? _folderByLeaf(
+    List<SynologyFolder> folders,
+    String segment,
+  ) {
+    for (final folder in folders) {
+      final parts = folder.name.split('/').where((part) => part.isNotEmpty);
+      if (parts.isNotEmpty && parts.last == segment) return folder;
+    }
+    return null;
+  }
+
   Future<List<SynologyPhoto>> listPhotosInFolder(
     int folderId, {
     bool shared = false,
@@ -328,7 +378,7 @@ class SynologyClient {
     final items = await _listPaged(
       api,
       'list',
-      'items',
+      'list',
       {'folder_id': '$folderId'},
       pageSize: pageSize,
     );
@@ -350,13 +400,16 @@ class SynologyClient {
     bool shared = false,
     int batchSize = 100,
   }) async {
+    if (shared) {
+      throw UnsupportedError('Synology Photos no expone álbumes para el '
+          'espacio compartido en esta versión de DSM');
+    }
     if (photoIds.isEmpty) return;
-    final api = shared ? 'SYNO.FotoTeam.Album' : 'SYNO.Foto.Album';
     final size = max(1, batchSize);
     for (var start = 0; start < photoIds.length; start += size) {
       final batch = photoIds.sublist(start, min(start + size, photoIds.length));
       await _callAnyVersion(
-        api,
+        'SYNO.Foto.Browse.NormalAlbum',
         'add_item',
         params: {'id': '$albumId', 'item': jsonEncode(batch)},
       );
